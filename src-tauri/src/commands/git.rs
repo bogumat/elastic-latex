@@ -1,7 +1,7 @@
 use crate::{
+    app_state::AppState,
     git::{self, process::Runner},
     projects::Result,
-    AppState,
 };
 use std::{path::PathBuf, sync::atomic::Ordering};
 use tauri::State;
@@ -92,7 +92,7 @@ pub async fn git_diff(
         .iter()
         .any(|item| item.path == path && item.index == '?')
     {
-        return crate::blocking(move || {
+        return crate::app_state::blocking(move || {
             crate::projects::read(&project, &path).map(|data| {
                 let mut preview: String = data.text.chars().take(128 * 1024).collect();
                 if preview.len() < data.text.len() {
