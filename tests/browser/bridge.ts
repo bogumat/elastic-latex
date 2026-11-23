@@ -5,6 +5,7 @@ Object.assign(globalThis, { isTauri: true });
 let source = '\\documentclass{article}\n\\begin{document}\nHello Elastic\n\\end{document}';
 let build = 0;
 let version = '1';
+let reloadAttempts = 0;
 let mainPath = 'main.tex';
 const extraFiles = new Map<string, string>();
 const folders = new Set<string>();
@@ -192,6 +193,8 @@ mockIPC(
         return { text: extraFiles.get(path) ?? source, version, lineEnding: '\n' };
       }
       case 'reload_files':
+        if (new URLSearchParams(location.search).has('reloaderror') && reloadAttempts++ === 0)
+          throw new Error('Files temporarily unavailable');
         return { 'main.tex': { text: source, version, lineEnding: '\n' } };
       case 'save_file': {
         if (new URLSearchParams(location.search).has('saveerror'))

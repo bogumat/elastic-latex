@@ -60,6 +60,30 @@ test('a failed pull still refreshes changed disk contents', async ({ page }) => 
   await expect(page.locator('.cm-content')).toContainText('Pulled from origin');
 });
 
+test('a failed reload keeps edits and builds paused until retry succeeds', async ({ page }) => {
+  await page.goto('/?reloaderror=1');
+  await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
+  await page.getByRole('button', { name: 'Git', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Retry reload' })).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('Hello Elastic');
+  await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'false');
+  await expect(page.getByRole('button', { name: '▷ Compile' })).toBeDisabled();
+  await page.keyboard.press('Meta+s');
+  await expect(
+    page.getByText('Reload files before saving and compiling. Your edits remain in the editor.'),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Retry reload' }).click();
+  await expect(page.getByRole('button', { name: 'Retry reload' })).not.toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('Pulled from origin');
+  await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'true');
+  await expect(page.getByRole('button', { name: '▷ Compile' })).toBeEnabled();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('After reload ');
+  await page.keyboard.press('Meta+s');
+  await expect(page.getByText('Last build succeeded', { exact: true })).toBeVisible();
+});
+
 test('paste a GitHub URL, select a parent folder, fork and clone into the workspace', async ({
   page,
 }) => {

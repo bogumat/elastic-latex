@@ -130,4 +130,10 @@ For bounded editor transaction samples, load the browser sample with `?perf=1` a
 
 ## Structure
 
-`src/app` composes the shell; `src/features` contains isolated editor/project/preview/Git adapters; `src/shared/contracts` defines workspace IPC types. Rust `projects`, `builds`, `git`, and `persistence` modules own files, processes, repository operations, and recent folders; `lib.rs` and `commands` expose Tauri commands. Tests cover risk-bearing persistence/process logic rather than UI implementation details.
+`src/app/Workspace.tsx` composes the workspace. `useBuild.ts` owns compilation, queued rebuilds and preview freshness; `useProjectActions.ts` coordinates file actions, replacement and Git refreshes. Both use `ProjectOperations`, the single owner of the disk-operation lease and autosave barrier. New operations must use this guard and release it on failure. A failed pull reload keeps autosave and editing paused until a guarded retry succeeds.
+
+`src/features` contains the editor, project, preview, build-panel and Git components; `src/shared/contracts` defines workspace IPC types. CodeMirror owns document text and undo history. PDF page geometry lives in the pure `preview/layout.ts` module, is memoized by document/width/zoom, and uses binary search to locate the visible range. Stable preview callbacks keep source/status changes from rebuilding page layouts. `render-queue.ts` serializes canvas/text rendering independently of geometry.
+
+Rust `lib.rs` only wires the application and command registry. `app_state.rs` owns shared native state; `commands/{projects,files,search,builds,preview,git}.rs` adapt IPC requests to the domain services. The existing `projects`, `builds`, `git`, and `persistence` modules retain their filesystem, process and repository logic. Keep command names and payloads compatible with `src/shared/contracts/backend.ts` when moving handlers.
+
+Tests cover persistence/process invariants, operation exclusion and recovery, mixed-size PDF visibility, and the integrated editor workflows. The opt-in `pdf-layout` performance sample can verify layout reuse during typing and scrolling; it does not measure native input latency or total process memory.
