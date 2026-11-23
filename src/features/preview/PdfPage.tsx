@@ -1,20 +1,8 @@
 import { memo, useEffect, useRef } from 'react';
 import { TextLayer, type PDFDocumentProxy } from 'pdfjs-dist';
 
-export interface PageSize {
-  width: number;
-  height: number;
-}
-
-// One in-flight canvas/text render across the viewer, including cancelled jobs.
-export class RenderQueue {
-  private tail: Promise<unknown> = Promise.resolve();
-  run(task: () => Promise<void>) {
-    const next = this.tail.then(task);
-    this.tail = next.catch(() => {});
-    return next;
-  }
-}
+import type { PageLayout } from './layout';
+import type { RenderQueue } from './render-queue';
 
 function release(element: HTMLElement) {
   element.querySelectorAll('canvas').forEach((canvas) => {
@@ -36,7 +24,7 @@ export const PdfPage = memo(function PdfPage({
 }: {
   pdf: PDFDocumentProxy;
   page: number;
-  layout: PageSize & { scale: number };
+  layout: PageLayout;
   enabled: boolean;
   pixelBudget: number;
   queue: RenderQueue;

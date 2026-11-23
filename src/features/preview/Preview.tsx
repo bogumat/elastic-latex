@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './text-layer.css';
-import { PdfPage, type PageSize, RenderQueue } from './PdfPage';
+import { PdfPage } from './PdfPage';
+import { layoutPages, pageScrollTop, visiblePages, type PageSize } from './layout';
+import { RenderQueue } from './render-queue';
+import { measure } from '../../performance/probes';
 import type { Backend } from '../../shared/contracts/backend';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -12,7 +15,7 @@ export interface Artifact {
 }
 
 // Page geometry stays mounted; canvases and text layers are limited to the viewport.
-export default function Preview({
+export default memo(function Preview({
   api,
   artifact,
   active,
@@ -44,16 +47,20 @@ export default function Preview({
     },
     [artifact.buildId],
   );
-  async function locate(page: number, x: number, y: number) {
-    const sequence = ++lookupSequence.current;
-    setError('');
-    try {
-      const location = await api.sourceLocation(artifact.projectId, artifact.buildId, page, x, y);
-      if (sequence === lookupSequence.current) onSource(location.path, location.line);
-    } catch (reason) {
-      if (sequence === lookupSequence.current) setError(String(reason));
-    }
-  }
+  const ready = useCallback(() => setLoading(false), []);
+  const locate = useCallback(
+    async (page: number, x: number, y: number) => {
+      const sequence = ++lookupSequence.current;
+      setError('');
+      try {
+        const location = await api.sourceLocation(artifact.projectId, artifact.buildId, page, x, y);
+        if (sequence === lookupSequence.current) onSource(location.path, location.line);
+      } catch (reason) {
+        if (sequence === lookupSequence.current) setError(String(reason));
+      }
+    },
+    [api, artifact.projectId, artifact.buildId, onSource],
+  );
   useEffect(() => {
     let obsolete = false;
     let task: ReturnType<typeof getDocument> | undefined;
@@ -121,39 +128,20 @@ export default function Preview({
       document.removeEventListener('visibilitychange', visibility);
     };
   }, []);
-  const layouts =
-    loaded?.sizes.map((size) => {
-      const scale = zoom || Math.max(0.2, (width - 48) / size.width);
-      return { scale, width: size.width * scale, height: size.height * scale };
-    }) ?? [];
-  const offsets: number[] = [];
-  let total = 24;
-  for (const layout of layouts) {
-    offsets.push(total);
-    total += layout.height + 24;
-  }
+  const layouts = useMemo(
+    () => measure('pdf-layout', () => layoutPages(loaded?.sizes ?? [], width, zoom)),
+    [loaded, width, zoom],
+  );
   useEffect(() => {
     const viewport = host.current!;
     let frame = 0;
     const update = () => {
-      const top = viewport.scrollTop;
-      const bottom = top + viewport.clientHeight;
-      let first = offsets.findIndex((offset, index) => offset + layouts[index].height > top);
-      if (first < 0) first = Math.max(0, layouts.length - 1);
-      let last = first;
-      let current = first,
-        mostVisible = -1;
-      while (last + 1 < layouts.length && offsets[last + 1] < bottom) last++;
-      for (let index = first; index <= last; index++) {
-        const overlap =
-          Math.min(bottom, offsets[index] + (layouts[index]?.height ?? 0)) -
-          Math.max(top, offsets[index]);
-        if (overlap > mostVisible) {
-          mostVisible = overlap;
-          current = index;
-        }
-      }
-      setPage(current + 1);
+      const {
+        first,
+        last,
+        page: current,
+      } = visiblePages(layouts, viewport.scrollTop, viewport.clientHeight);
+      setPage(current);
       setRange((previous) =>
         previous.first === first && previous.last === last ? previous : { first, last },
       );
@@ -167,7 +155,7 @@ export default function Preview({
     viewport.addEventListener('scroll', scroll, { passive: true });
     // Preserve the current page on zoom, resize and successful PDF replacement.
     const index = Math.min(page - 1, Math.max(0, layouts.length - 1));
-    viewport.scrollTop = Math.max(0, (offsets[index] ?? 24) - 24);
+    viewport.scrollTop = pageScrollTop(layouts, index + 1);
     update();
     return () => {
       cancelAnimationFrame(frame);
@@ -176,12 +164,12 @@ export default function Preview({
     };
     // Page/range changes from scrolling must not reset scroll position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, width, zoom, active]);
+  }, [layouts, active]);
   const firstRendered = Math.max(0, range.first - 1);
   const lastRendered = Math.min(layouts.length - 1, range.last + 1);
   const renderCount = Math.max(1, lastRendered - firstRendered + 1);
   function goToPage(next: number) {
-    host.current!.scrollTop = Math.max(0, (offsets[next - 1] ?? 24) - 24);
+    host.current!.scrollTop = pageScrollTop(layouts, next);
   }
   return (
     <section className="preview" aria-label="PDF preview">
@@ -232,7 +220,7 @@ export default function Preview({
                 queue={queue.current}
                 enabled={visible && active && index >= firstRendered && index <= lastRendered}
                 pixelBudget={Math.floor((8 * 1024 * 1024) / (renderCount * 2))}
-                onReady={() => setLoading(false)}
+                onReady={ready}
                 onError={setError}
                 onLocate={locate}
               />
@@ -251,4 +239,4 @@ export default function Preview({
       )}
     </section>
   );
-}
+});

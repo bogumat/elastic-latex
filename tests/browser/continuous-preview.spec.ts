@@ -95,3 +95,30 @@ test('a missing SyncTeX map explains the problem and retains the preview', async
   await expect(page.getByRole('alert')).toContainText('no SyncTeX data');
   await expect(page.locator('.textLayer')).toContainText('Elastic PDF test');
 });
+
+test('editing source reuses PDF geometry and leaves page canvases and scroll intact', async ({
+  page,
+}) => {
+  await page.goto('/?multipage=1&perf=1');
+  await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
+  await page.getByRole('button', { name: '▷ Compile' }).click();
+  await expect(page.locator('[data-page="1"] .textLayer')).toContainText('page 1');
+  await page.locator('[data-page="20"]').scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-page="20"] .textLayer')).toContainText('page 20');
+  await expect(page.getByText('Updating PDF…', { exact: true })).not.toBeVisible();
+  await page.waitForTimeout(300); // Finish neighbouring page renders before measuring reuse.
+  const snapshot = () =>
+    page.evaluate(() => ({
+      layouts: (
+        window as unknown as { elasticPerformance: () => Record<string, { count: number }> }
+      ).elasticPerformance()['pdf-layout'].count,
+      renders: performance.getEntriesByName('elastic:pdf-visible').length,
+      scroll: document.querySelector('.pdf-viewport')!.scrollTop,
+    }));
+  const before = await snapshot();
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('Text that should not relayout a thesis.', { delay: 10 });
+  await expect(page.getByText('PDF out of date', { exact: true })).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  expect(await snapshot()).toEqual(before);
+});
