@@ -51,7 +51,7 @@ export default function App() {
       setError('Settings could not be persisted. They still apply to this session.');
     }
   }, [settings, systemTheme]);
-  const [opening, setOpening] = useState(false);
+  const [opening, setOpening] = useState<'open' | 'new'>();
   const openingRef = useRef(false);
   const [initialRoot, setInitialRoot] = useState('main.tex');
   const [session, setSession] = useState(0);
@@ -95,22 +95,26 @@ export default function App() {
     };
   }, []);
   const openProject = useCallback(
-    async (selectedPath?: string) => {
+    async (selectedPath?: string, mode: 'open' | 'new' = 'open') => {
       if (openingRef.current) return;
       openingRef.current = true;
-      setOpening(true);
+      setOpening(mode);
       try {
         if (workspace.current?.busy() || cloneBusy.current)
           throw new Error('Wait for the active operation before switching projects.');
         await workspace.current?.save();
         const path =
           selectedPath ??
-          (await open({ directory: true, multiple: false, title: 'Open working folder' }));
+          (await open({
+            directory: true,
+            multiple: false,
+            title: mode === 'new' ? 'Choose a folder for the new project' : 'Open working folder',
+          }));
         if (!path) return;
         await workspace.current?.save();
         const [{ Documents }, next] = await Promise.all([
           import('../features/editor/documents'),
-          api.openProject(path),
+          api.openProject(path, mode === 'new'),
           import('./Workspace'),
         ]);
         const docs = new Documents(next.id, api);
@@ -136,7 +140,7 @@ export default function App() {
       } catch (reason) {
         setError(String(reason));
       } finally {
-        setOpening(false);
+        setOpening(undefined);
         openingRef.current = false;
       }
     },
@@ -238,10 +242,19 @@ export default function App() {
           </header>
           <section className="welcome">
             <div className="welcome-actions">
-              <button className="primary" onClick={() => void openProject()} disabled={opening}>
-                {opening ? 'Opening…' : 'Open Folder…'}
+              {desktop && (
+                <button
+                  className="primary"
+                  onClick={() => void openProject(undefined, 'new')}
+                  disabled={!!opening}
+                >
+                  {opening === 'new' ? 'Creating…' : 'New Project…'}
+                </button>
+              )}
+              <button className="secondary" onClick={() => void openProject()} disabled={!!opening}>
+                {opening === 'open' ? 'Opening…' : 'Open Folder…'}
               </button>
-              <button className="secondary" onClick={() => void showClone()} disabled={opening}>
+              <button className="secondary" onClick={() => void showClone()} disabled={!!opening}>
                 Clone from GitHub…
               </button>
             </div>
@@ -251,7 +264,7 @@ export default function App() {
                 {recent.slice(0, 5).map((item) => (
                   <button
                     key={item.path}
-                    disabled={opening}
+                    disabled={!!opening}
                     onClick={() => void openProject(item.path)}
                   >
                     <strong>{item.name}</strong>

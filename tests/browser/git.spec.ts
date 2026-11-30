@@ -10,6 +10,23 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('New Project opens the starter in the selected folder', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New Project…' }).click();
+  await expect(page.locator('.cm-content')).toContainText('New article starter');
+  await page.getByRole('button', { name: 'Close working folder' }).click();
+  await expect(page.getByRole('button', { name: 'Test article /test/project' })).toBeVisible();
+});
+
+test('cancelling the new project picker leaves the welcome screen ready', async ({ page }) => {
+  await page.goto('/?cancelpicker=1');
+  const create = page.getByRole('button', { name: 'New Project…' });
+  await create.click();
+  await expect(create).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Recent folders' })).toHaveCount(0);
+});
+
 test('open working folder, review changes, commit, pull, fork and select push target', async ({
   page,
 }) => {

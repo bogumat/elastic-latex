@@ -72,8 +72,10 @@ mockIPC(
           message: 'Test toolchain',
         };
       case 'plugin:dialog|open':
+        if (new URLSearchParams(location.search).has('cancelpicker')) return null;
         return '/test/project';
       case 'open_project':
+        if ((args as { initialize?: boolean }).initialize) source = 'New article starter';
         recent = [{ name: 'Test article', path: (args as { path: string }).path }];
         return { id: 'test', ...recent[0] };
       case 'list_entries': {

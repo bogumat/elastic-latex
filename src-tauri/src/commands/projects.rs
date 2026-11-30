@@ -9,13 +9,21 @@ use tauri::{Manager, State};
 #[tauri::command]
 pub async fn open_project(
     path: String,
+    initialize: Option<bool>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Project> {
     let _operation = state.operation.lock().await;
     state.idle()?;
-    let project = blocking(move || Project::open(&PathBuf::from(path))).await?;
     let history = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let project = blocking(move || {
+        let project = Project::open(&PathBuf::from(path))?;
+        if initialize.unwrap_or(false) {
+            project.create_starter()?;
+        }
+        Ok(project)
+    })
+    .await?;
     let remembered = project.clone();
     if let Err(error) = blocking(move || persistence::remember(&history, &remembered)).await {
         eprintln!("Could not remember the working folder: {error}");

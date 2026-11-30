@@ -40,6 +40,21 @@ impl Project {
             root,
         })
     }
+    pub fn create_starter(&self) -> Result<()> {
+        let mut starter = tempfile::NamedTempFile::new_in(&self.root).map_err(|e| e.to_string())?;
+        starter
+            .write_all(b"\\documentclass{article}\n\n\\begin{document}\n\nHello, world!\n\n\\end{document}\n")
+            .map_err(|e| e.to_string())?;
+        starter.persist_noclobber(self.root.join("main.tex")).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                "This folder already contains main.tex. Use Open Folder or choose another folder.".to_string()
+            } else {
+                e.to_string()
+            }
+        })?;
+        Ok(())
+    }
+
     pub fn resolve(&self, relative: &str) -> Result<PathBuf> {
         let path = Path::new(relative);
         if path.is_absolute()
@@ -193,6 +208,19 @@ pub fn save(project: &Project, relative: &str, text: &str, expected: &str) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn starter_is_created_in_the_selected_folder_and_preserves_existing_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = Project::open(dir.path()).unwrap();
+        project.create_starter().unwrap();
+        assert!(read(&project, "main.tex")
+            .unwrap()
+            .text
+            .contains("\\begin{document}"));
+        fs::write(dir.path().join("main.tex"), "My draft").unwrap();
+        assert!(project.create_starter().is_err());
+        assert_eq!(read(&project, "main.tex").unwrap().text, "My draft");
+    }
     #[test]
     fn creates_entries_without_overwriting_or_escaping() {
         let dir = tempfile::tempdir().unwrap();

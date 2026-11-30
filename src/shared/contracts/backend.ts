@@ -47,7 +47,7 @@ export interface Backend {
     path: string,
     destination: string,
   ): Promise<void>;
-  openProject(path: string): Promise<Project>;
+  openProject(path: string, initialize?: boolean): Promise<Project>;
   listEntries(projectId: string, directory: string): Promise<Entry[]>;
   createEntry(projectId: string, path: string, directory: boolean): Promise<void>;
   saveImage(projectId: string, bytes: Uint8Array): Promise<string>;
@@ -89,7 +89,7 @@ export const backend: Backend = {
   indexFiles: (projectId) => invoke('index_files', { projectId }),
   fileAction: (projectId, action, path, destination) =>
     invoke('file_action', { projectId, action, path, destination }),
-  openProject: (path) => invoke('open_project', { path }),
+  openProject: (path, initialize = false) => invoke('open_project', { path, initialize }),
   listEntries: (projectId, directory) => invoke('list_entries', { projectId, directory }),
   createEntry: (projectId, path, directory) =>
     invoke('create_entry', { projectId, path, directory }),

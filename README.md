@@ -39,6 +39,7 @@ Install your own normal Rust toolchain for ongoing development; `/private/tmp` i
 
 ## Implemented
 
+- **New Project…** on the welcome screen lets you choose or create a folder in Finder. Elastic creates a starter `main.tex` directly inside that folder and opens it for editing.
 - Open ordinary project folders; expand directories on demand and browse a bounded file-list viewport.
 - **Add file** and **Add folder** create entries from paths relative to the project root, reveal their parent folders, and open new files. Parent folders must already exist; existing entries are never overwritten.
 - Drag sidebar files/folders onto another folder to move them; use **Project folder** to move them back to the root. Right-click an item for Open, Reveal in Finder, New File/Folder, Cut, Copy, Paste, Duplicate, Rename, Copy Path, and Move to Trash. Right-click empty space for project-level actions. Copies get a unique name when needed; moves and renames never overwrite existing entries.
