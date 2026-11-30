@@ -48,6 +48,13 @@ export const settingsCatalog: SettingDefinition[] = [
     description: 'Wrap long source lines to fit the editor pane.',
   },
   {
+    key: 'spellCheck',
+    category: 'Editor',
+    label: 'Check spelling',
+    description:
+      'Underline misspelled words as you type. Right-click a word for spelling suggestions.',
+  },
+  {
     key: 'lineNumbers',
     category: 'Editor',
     label: 'Line numbers',

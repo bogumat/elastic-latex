@@ -3,6 +3,7 @@ export interface EditorSettings {
   fontSize: number;
   tabSize: number;
   wrap: boolean;
+  spellCheck: boolean;
   autosave: boolean;
   pdfTheme: 'light' | 'dark' | 'app' | 'system';
   pdfZoom: number;
@@ -18,6 +19,7 @@ export const defaultSettings: EditorSettings = {
   fontSize: 14,
   tabSize: 2,
   wrap: true,
+  spellCheck: true,
   autosave: true,
   pdfTheme: 'light',
   pdfZoom: 0,
@@ -37,6 +39,8 @@ export function normalizeSettings(value: Partial<EditorSettings>): EditorSetting
         : 14,
     tabSize: [2, 4, 8].includes(value.tabSize ?? 0) ? value.tabSize! : 2,
     wrap: typeof value.wrap === 'boolean' ? value.wrap : true,
+    spellCheck:
+      typeof value.spellCheck === 'boolean' ? value.spellCheck : defaultSettings.spellCheck,
     autosave: typeof value.autosave === 'boolean' ? value.autosave : true,
     pdfTheme: ['light', 'dark', 'app', 'system'].includes(value.pdfTheme ?? '')
       ? value.pdfTheme!

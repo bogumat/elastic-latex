@@ -12,6 +12,7 @@ it('migrates previous settings without changing the existing editor preferences'
     wrap: false,
     autosave: false,
     pdfTheme: 'light',
+    spellCheck: true,
     pdfZoom: 0,
     lineNumbers: true,
     autosaveDelay: 750,

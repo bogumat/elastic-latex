@@ -12,6 +12,20 @@ mod synctex;
 use app_state::AppState;
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_foundation::{ns_string, NSDictionary, NSNumber, NSString, NSUserDefaults};
+
+        // WebKit reads this default when the first web view starts. The editor's
+        // spellcheck attribute then controls checking for each source document.
+        let enabled = NSNumber::numberWithBool(true);
+        let defaults = NSDictionary::<NSString>::from_slices(
+            &[ns_string!("WebContinuousSpellCheckingEnabled")],
+            &[&enabled],
+        );
+        // SAFETY: The registration dictionary contains an NSString key and a property-list value.
+        unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&defaults) };
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())

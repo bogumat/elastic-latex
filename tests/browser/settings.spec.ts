@@ -45,6 +45,29 @@ test('settings keep the same bounds across categories and search, including shor
   }
 });
 
+test('source spell-check defaults on, updates live and persists across sessions', async ({
+  page,
+}) => {
+  const editor = page.locator('.cm-content');
+  const openFolder = page.getByRole('button', { name: 'Open Folder…', exact: true });
+  await openFolder.click();
+  await expect(editor).toHaveJSProperty('spellcheck', true);
+  await page.keyboard.press('Meta+,');
+  await page.getByLabel('Check spelling', { exact: true }).uncheck();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveJSProperty('spellcheck', false);
+  await page.locator('.tree-row[title="notes.tex"]').click();
+  await expect(editor).toContainText('Searchable project notes.');
+  await expect(editor).toHaveJSProperty('spellcheck', false);
+  await page.reload();
+  await openFolder.click();
+  await expect(editor).toHaveJSProperty('spellcheck', false);
+  await page.keyboard.press('Meta+,');
+  await page.getByLabel('Check spelling', { exact: true }).check();
+  await page.keyboard.press('Escape');
+  await expect(editor).toHaveJSProperty('spellcheck', true);
+});
+
 test('independent PDF dark mode changes no artifacts, rendering, or scroll position', async ({
   page,
 }) => {

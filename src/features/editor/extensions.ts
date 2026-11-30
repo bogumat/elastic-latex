@@ -68,6 +68,7 @@ const darkHighlight = HighlightStyle.define([
 ]);
 export function settingsExtensions(settings: EditorSettings) {
   return [
+    EditorView.contentAttributes.of({ spellcheck: String(settings.spellCheck) }),
     settings.lineNumbers ? lineNumbers() : [],
     settings.highlightLine ? [highlightActiveLine(), highlightActiveLineGutter()] : [],
     settings.wrap ? EditorView.lineWrapping : [],
