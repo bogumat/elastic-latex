@@ -65,8 +65,14 @@ mockIPC(
     switch (command) {
       case 'list_ollama_models':
         return ['test-local:latest'];
-      case 'generate_llm_edit':
-        return 'Edited passage';
+      case 'generate_llm_edit': {
+        const first = calls.filter((call) => call.command === command).length === 1;
+        if (first && new URLSearchParams(location.search).has('slowllm'))
+          await new Promise<void>((resolve) => Object.assign(window, { finishSlowEdit: resolve }));
+        return first ? 'Edited passage' : 'Second draft';
+      }
+      case 'cancel_llm_edit':
+        return;
       case 'recent_projects':
         return recent;
       case 'toolchain_status':

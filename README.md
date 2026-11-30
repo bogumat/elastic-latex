@@ -90,7 +90,9 @@ LLM editing is off by default. In **Settings → LLM Editing**, enable it and ch
 - **Local Ollama** connects to a separately running Ollama server, initially at `http://127.0.0.1:11434`. Install models through Ollama. Click **List installed models** and choose the exact tag in **Model name**, or type it directly. Elastic only needs the server URL and tag.
 - **OpenAI** and **Anthropic** use your model ID and API key. **OpenAI-compatible server** accepts an API base URL, a model ID and an optional key. **Save key** stores the credential in macOS Keychain for that endpoint. **Remove key** deletes it.
 
-Highlight a passage in the source editor or PDF preview and right-click **edit with LLM**. Review the selected LaTeX, describe the change, and click **Generate** to send that passage and instruction to the configured provider. **Apply** replaces the passage in one undoable edit. **Try again** requests another proposal and **Discard** closes the review.
+Select a passage in the source or PDF and press **⌘K** (Ctrl+K on other keyboards), or right-click **edit with LLM**. In source, a cursor on a nonempty line targets that line. The prompt opens directly below the highlighted LaTeX. Type an instruction and press **Return**, or choose **Proofread**, **Tighten** or **Format LaTeX** to generate immediately. **Shift+Return** adds a line to the instruction.
+
+Review the diff and press **Return** to apply it as one undoable edit. Edit the instruction or choose **Try again** for another proposal. The arrows revisit earlier proposals for this passage. **Esc** stops a pending request and keeps the instruction. While reviewing or composing, **Esc** closes the prompt and returns focus to the editor.
 
 PDF selections use SyncTeX to find the source file and line. When the preview is stale or the highlighted text has no unique literal match on that line, Elastic opens the source so you can select the exact LaTeX to edit.
 

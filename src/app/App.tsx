@@ -24,7 +24,7 @@ export default function App() {
   const [toolchain, setToolchain] = useState<Toolchain>();
   const [error, setError] = useState('');
   const [settings, setSettings] = useState(loadSettings);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsCategory, setSettingsCategory] = useState<'All' | 'LLM Editing'>();
   const [systemTheme, setSystemTheme] = useState(0);
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)');
@@ -32,7 +32,7 @@ export default function App() {
     const keys = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === ',') {
         event.preventDefault();
-        setSettingsOpen(true);
+        setSettingsCategory('All');
       }
     };
     media.addEventListener('change', update);
@@ -220,7 +220,7 @@ export default function App() {
             onError={setError}
             control={workspace}
             settings={settings}
-            onSettings={() => setSettingsOpen(true)}
+            onSettings={setSettingsCategory}
           />
         </Suspense>
       ) : (
@@ -235,7 +235,7 @@ export default function App() {
             <button
               aria-label="Settings"
               title="Settings (⌘,)"
-              onClick={() => setSettingsOpen(true)}
+              onClick={() => setSettingsCategory('All')}
             >
               ⚙
             </button>
@@ -280,11 +280,12 @@ export default function App() {
         </>
       )}
       <Suspense fallback={null}>
-        {settingsOpen && (
+        {settingsCategory && (
           <Settings
+            initialCategory={settingsCategory}
             value={settings}
             onChange={setSettings}
-            onClose={() => setSettingsOpen(false)}
+            onClose={() => setSettingsCategory(undefined)}
           />
         )}
       </Suspense>

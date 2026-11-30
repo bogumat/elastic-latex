@@ -21,7 +21,10 @@ export function ProviderSettings({
         checked={value.enabled}
         onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
       />
-      <p>Right-click selected source or PDF text to request an edit.</p>
+      <p>
+        Press ⌘K or right-click a selection in the source or PDF. At a source cursor, ⌘K edits the
+        current line.
+      </p>
       {value.enabled && (
         <>
           <label htmlFor="llm-provider">Provider</label>

@@ -28,7 +28,7 @@ export default memo(function Preview({
   artifact: Artifact;
   active: boolean;
   onEditMenu?: OpenEditMenu;
-  onSource: (path: string, line: number, selected?: string) => void;
+  onSource: (path: string, line: number, selected: string | undefined, page: number) => void;
   defaultZoom?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -61,7 +61,8 @@ export default memo(function Preview({
       setError('');
       try {
         const location = await api.sourceLocation(artifact.projectId, artifact.buildId, page, x, y);
-        if (sequence === lookupSequence.current) onSource(location.path, location.line, selected);
+        if (sequence === lookupSequence.current)
+          onSource(location.path, location.line, selected, page);
       } catch (reason) {
         if (sequence === lookupSequence.current) setError(String(reason));
       }

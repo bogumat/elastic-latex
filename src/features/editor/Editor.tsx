@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from 'react';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import type { Document, Documents } from './documents';
-import { capture, type EditTarget } from '../llm/selection';
+import { capture, isEditShortcut, type EditTarget } from '../llm/selection';
 import type { OpenEditMenu } from '../llm/SelectionMenu';
 import { measure } from '../../performance/probes';
 import { clipboardTable } from './paste/tables';
@@ -145,6 +145,23 @@ export const Editor = memo(function Editor({
   }, [documents, file, readOnly]);
   return (
     <div
+      onKeyDownCapture={(event) => {
+        if (
+          !onEditMenu ||
+          readOnly ||
+          !view.current ||
+          !isEditShortcut(event) ||
+          event.target !== view.current.contentDOM
+        )
+          return;
+        const { main, ranges } = view.current.state.selection;
+        if (ranges.length !== 1) return;
+        const range = main.empty ? file.state.doc.lineAt(main.head) : main;
+        if (range.from === range.to) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) onEdit(capture(file, range.from, range.to));
+      }}
       onContextMenu={(event) => {
         if (!onEditMenu || readOnly || !view.current) return;
         const { main, ranges } = view.current.state.selection;

@@ -53,7 +53,7 @@ export function SelectionMenu({
           menu.edit();
         }}
       >
-        edit with LLM
+        edit with LLM <kbd aria-hidden="true">⌘K</kbd>
       </button>
       <button
         role="menuitem"

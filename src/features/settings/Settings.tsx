@@ -5,15 +5,17 @@ import { categories, settingsCatalog } from './catalog';
 import { defaultSettings, normalizeSettings, type EditorSettings } from './preferences';
 
 export default function Settings({
+  initialCategory,
   value,
   onChange,
   onClose,
 }: {
+  initialCategory: string;
   value: EditorSettings;
   onChange: (value: EditorSettings) => void;
   onClose: () => void;
 }) {
-  const [category, setCategory] = useState<string>('All'),
+  const [category, setCategory] = useState(initialCategory),
     [query, setQuery] = useState('');
   const search = query.toLowerCase().trim();
   const visible = settingsCatalog.filter(

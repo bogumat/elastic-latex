@@ -1,3 +1,4 @@
+use crate::app_state::AppState;
 use crate::llm::{self, Connection};
 
 #[tauri::command]
@@ -12,10 +13,37 @@ pub async fn list_ollama_models(endpoint: String) -> Result<Vec<String>, String>
 
 #[tauri::command]
 pub async fn generate_llm_edit(
+    state: tauri::State<'_, AppState>,
+    request_id: Option<String>,
     connection: Connection,
     model: String,
     instruction: String,
     source: String,
 ) -> Result<String, String> {
-    llm::generate_llm_edit(connection, model, instruction, source).await
+    let generate = llm::generate_llm_edit(connection, model, instruction, source);
+    let Some(id) = request_id else {
+        return generate.await;
+    };
+    let (stop, cancelled) = tokio::sync::oneshot::channel();
+    // Only one inline request is active per workspace. Replacing the sender
+    // also wakes and drops the previous HTTP future.
+    *state.llm_cancel.lock().unwrap() = Some((id.clone(), stop));
+    let result = tokio::select! {
+        _ = cancelled => Err("Edit request stopped.".into()),
+        result = generate => result,
+    };
+    clear_request(&state, &id);
+    result
+}
+
+fn clear_request(state: &AppState, id: &str) {
+    let mut current = state.llm_cancel.lock().unwrap();
+    if current.as_ref().is_some_and(|(key, _)| key == id) {
+        current.take();
+    }
+}
+
+#[tauri::command]
+pub fn cancel_llm_edit(state: tauri::State<'_, AppState>, request_id: String) {
+    clear_request(&state, &request_id);
 }

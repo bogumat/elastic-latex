@@ -28,7 +28,7 @@ import { pasteImage } from '../features/editor/paste/images';
 import { SelectionMenu, type EditMenu } from '../features/llm/SelectionMenu';
 import { matchPdfText, type EditTarget } from '../features/llm/selection';
 
-const EditDialog = lazy(() => import('../features/llm/EditDialog'));
+const InlineEdit = lazy(() => import('../features/llm/InlineEdit'));
 const Preview = lazy(() => import('../features/preview/Preview'));
 const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
 const QuickOpen = lazy(() => import('../features/projects/QuickOpen'));
@@ -45,7 +45,7 @@ interface WorkspaceProps {
   onCloseFolder: () => Promise<void>;
   onError: (message: string) => void;
   settings: EditorSettings;
-  onSettings: () => void;
+  onSettings: (category: 'All' | 'LLM Editing') => void;
   control: React.RefObject<{ save: () => Promise<void>; busy: () => boolean } | null>;
 }
 export default function Workspace({
@@ -87,7 +87,15 @@ export default function Workspace({
   const [gitOpen, setGitOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
   const [editMenu, setEditMenu] = useState<EditMenu>();
-  const [editTarget, setEditTarget] = useState<EditTarget>();
+  const previewPane = useRef<HTMLDivElement>(null);
+  const [editTarget, setEditTarget] = useState<
+    EditTarget & { id: number; returnToPage?: number }
+  >();
+  const openEdit = useCallback(
+    (target: EditTarget, returnToPage?: number) =>
+      setEditTarget((previous) => ({ ...target, returnToPage, id: (previous?.id ?? 0) + 1 })),
+    [],
+  );
   const closeMenu = useCallback(() => setEditMenu(undefined), []);
   const openSequence = useRef(0);
   const operations = useMemo(() => new ProjectOperations(documents), [documents]);
@@ -215,7 +223,7 @@ export default function Workspace({
     return () => window.removeEventListener('keydown', keys);
   }, [compile]);
   const openSource = useCallback(
-    async (path: string, targetLine: number, selected?: string) => {
+    async (path: string, targetLine: number, selected: string | undefined, page: number) => {
       setMode((previous) => (previous === 'pdf' ? 'split' : previous));
       const opened = await openFile(path, targetLine);
       if (!opened) return;
@@ -225,14 +233,12 @@ export default function Workspace({
         );
       if (selected) {
         const target = matchPdfText(opened, targetLine, selected);
-        if (target) setEditTarget(target);
+        if (target) openEdit(target, mode === 'pdf' ? page : undefined);
         else
-          onError(
-            'Select the exact LaTeX passage in the source editor, then right-click and choose edit with LLM.',
-          );
+          onError('Select the exact LaTeX passage in the source editor, then press ⌘K to edit it.');
       }
     },
-    [builtRevision, root, documents, onError, openFile],
+    [builtRevision, root, documents, onError, openFile, openEdit, mode],
   );
   const freshness = !artifact
     ? 'No preview yet'
@@ -287,7 +293,7 @@ export default function Workspace({
           >
             Git
           </button>
-          <button aria-label="Settings" title="Settings (⌘,)" onClick={onSettings}>
+          <button aria-label="Settings" title="Settings (⌘,)" onClick={() => onSettings('All')}>
             ⚙
           </button>
           <button
@@ -435,7 +441,7 @@ export default function Workspace({
                   navigation={navigation}
                   readOnly={gitBusy === 'pull' || fileBusy || reloadFailed}
                   onEditMenu={canRequestEdit ? setEditMenu : undefined}
-                  onEdit={setEditTarget}
+                  onEdit={openEdit}
                   onPasteImage={importImage}
                   onError={onError}
                   onLocation={updateLocation}
@@ -448,7 +454,7 @@ export default function Workspace({
               )}
             </section>
             <Divider />
-            <div className="preview-pane">
+            <div className="preview-pane" ref={previewPane}>
               {artifact ? (
                 <Suspense fallback={<div className="empty-state">Loading PDF tools…</div>}>
                   <Preview
@@ -499,22 +505,32 @@ export default function Workspace({
         <SelectionMenu menu={editMenu} close={closeMenu} onError={onError} />
       )}
       <Suspense fallback={null}>
-        {canRequestEdit && editTarget && (
-          <EditDialog
-            key={JSON.stringify([
-              settings.llm.provider,
-              settings.llm.profiles[settings.llm.provider],
-            ])}
-            documents={documents}
-            target={editTarget}
-            settings={settings.llm}
-            onClose={() => {
-              setEditTarget(undefined);
-              setLine(undefined);
-              setNavigation((value) => value + 1);
-            }}
-          />
-        )}
+        {canRequestEdit &&
+          editTarget &&
+          documents.files.get(editTarget.path) === editTarget.file && (
+            <InlineEdit
+              key={editTarget.id}
+              documents={documents}
+              target={editTarget}
+              onSettings={() => onSettings('LLM Editing')}
+              onError={onError}
+              settings={settings.llm}
+              onClose={() => {
+                setEditTarget(undefined);
+                if (editTarget.returnToPage && mode === 'split') {
+                  setMode('pdf');
+                  requestAnimationFrame(() =>
+                    previewPane.current
+                      ?.querySelector<HTMLElement>(`[data-page="${editTarget.returnToPage}"]`)
+                      ?.focus({ preventScroll: true }),
+                  );
+                  return;
+                }
+                setLine(undefined);
+                setNavigation((value) => value + 1);
+              }}
+            />
+          )}
         {searchOpen && (
           <ProjectSearch
             api={api}

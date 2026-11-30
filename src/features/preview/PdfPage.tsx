@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import { TextLayer, type PDFDocumentProxy } from 'pdfjs-dist';
 
+import { isEditShortcut } from '../llm/selection';
 import type { OpenEditMenu } from '../llm/SelectionMenu';
 import type { PageLayout } from './layout';
 import type { RenderQueue } from './render-queue';
@@ -131,6 +132,28 @@ export const PdfPage = memo(function PdfPage({
       onDoubleClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
         locate((event.clientX - bounds.left) / scale, (event.clientY - bounds.top) / scale);
+      }}
+      tabIndex={onEditMenu && enabled ? 0 : undefined}
+      onKeyDown={(event) => {
+        if (!onEditMenu || !isEditShortcut(event)) return;
+        const selection = window.getSelection();
+        if (!selection?.rangeCount || selection.isCollapsed) return;
+        const range = selection.getRangeAt(0);
+        const page = event.currentTarget;
+        if (!page.closest('.pdf-pages')?.contains(range.commonAncestorContainer)) return;
+        const bounds = page.getBoundingClientRect();
+        const rect = Array.from(range.getClientRects()).find(
+          (rect) =>
+            rect.width && rect.height && rect.top >= bounds.top && rect.bottom <= bounds.bottom,
+        );
+        if (!rect) return;
+        event.preventDefault();
+        if (!event.repeat)
+          locate(
+            (rect.left + rect.width / 2 - bounds.left) / scale,
+            (rect.top + rect.height / 2 - bounds.top) / scale,
+            selection.toString(),
+          );
       }}
       onContextMenu={(event) => {
         const selection = window.getSelection();

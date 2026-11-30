@@ -47,3 +47,14 @@ export function applyReplacement(documents: Documents, target: EditTarget, repla
     userEvent: 'input.llm',
   });
 }
+
+export function isEditShortcut(
+  event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+) {
+  return (
+    (event.metaKey || event.ctrlKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 'k'
+  );
+}
