@@ -4,6 +4,7 @@ mod commands;
 mod file_actions;
 mod git;
 mod images;
+mod llm;
 mod persistence;
 mod project_index;
 mod projects;
@@ -52,6 +53,9 @@ pub fn run() {
             commands::git::clone_repository,
             commands::git::cancel_git,
             commands::git::github_account,
+            commands::llm::generate_llm_edit,
+            commands::llm::save_llm_key,
+            commands::llm::list_ollama_models,
             commands::git::git_diff
         ])
         .run(tauri::generate_context!())

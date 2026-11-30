@@ -1254,3 +1254,50 @@ textarea:focus-visible {
 :root[data-pdf-theme='dark'] .preview-pane .pdf-page canvas {
   filter: invert(0.9) hue-rotate(180deg);
 }
+
+.llm-dialog {
+  width: min(660px, 90vw);
+  max-height: 84vh;
+  overflow: auto;
+}
+.llm-dialog h3 {
+  font-size: 0.875rem;
+  margin: 1rem 0 0.4rem;
+}
+.llm-dialog pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 26vh;
+  overflow: auto;
+  background: var(--background);
+  padding: 0.75rem;
+  border-radius: 4px;
+}
+.llm-dialog textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 0.5rem;
+  font: inherit;
+}
+.llm-dialog ins {
+  background: #78b88c45;
+}
+.llm-dialog del {
+  background: #dd788645;
+}
+.llm-dialog footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.llm-dialog [role='alert'] {
+  color: var(--error);
+}
+.llm-key-actions {
+  grid-column: 1 / -1;
+}

@@ -25,7 +25,10 @@ import { BuildPanel } from '../features/build/BuildPanel';
 import { SaveIndicator } from '../features/editor/SaveIndicator';
 import { Divider } from '../shared/Divider';
 import { pasteImage } from '../features/editor/paste/images';
+import { SelectionMenu, type EditMenu } from '../features/llm/SelectionMenu';
+import { matchPdfText, type EditTarget } from '../features/llm/selection';
 
+const EditDialog = lazy(() => import('../features/llm/EditDialog'));
 const Preview = lazy(() => import('../features/preview/Preview'));
 const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
 const QuickOpen = lazy(() => import('../features/projects/QuickOpen'));
@@ -83,6 +86,9 @@ export default function Workspace({
   const [quickOpen, setQuickOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
+  const [editMenu, setEditMenu] = useState<EditMenu>();
+  const [editTarget, setEditTarget] = useState<EditTarget>();
+  const closeMenu = useCallback(() => setEditMenu(undefined), []);
   const openSequence = useRef(0);
   const operations = useMemo(() => new ProjectOperations(documents), [documents]);
   const { active: operation, reloadRequired: reloadFailed } = useSyncExternalStore(
@@ -126,6 +132,17 @@ export default function Workspace({
     onInvalidate: invalidate,
   });
   const [mode, setMode] = useState<'split' | 'source' | 'pdf'>(settings.defaultView);
+  const canRequestEdit =
+    desktop && settings.llm.enabled && gitBusy !== 'pull' && !fileBusy && !reloadFailed;
+  useEffect(() => {
+    if (!canRequestEdit) {
+      setEditMenu(undefined);
+      setEditTarget(undefined);
+    }
+  }, [canRequestEdit]);
+  useEffect(() => {
+    setEditMenu(undefined);
+  }, [artifact, mode, active]);
   const files = [...documents.files.values()];
   const importImage = useCallback(
     async (image: Blob) => {
@@ -152,13 +169,14 @@ export default function Workspace({
   const openFile = useCallback(
     (path: string, targetLine?: number, preview = false) => {
       const request = ++openSequence.current;
-      void documents
+      return documents
         .open(path, preview)
-        .then(() => {
+        .then((opened) => {
           if (request !== openSequence.current) return;
           setActive(path);
           setLine(targetLine);
           setNavigation((value) => value + 1);
+          return opened;
         })
         .catch((reason) => {
           if (request === openSequence.current) onError(String(reason));
@@ -197,11 +215,22 @@ export default function Workspace({
     return () => window.removeEventListener('keydown', keys);
   }, [compile]);
   const openSource = useCallback(
-    (path: string, targetLine: number) => {
+    async (path: string, targetLine: number, selected?: string) => {
       setMode((previous) => (previous === 'pdf' ? 'split' : previous));
+      const opened = await openFile(path, targetLine);
+      if (!opened) return;
       if (builtRevision !== `${root}:${documents.revisions()}`)
-        onError('Source changed since this PDF was built. Compile again for accurate navigation.');
-      openFile(path, targetLine);
+        return onError(
+          'Source changed since this PDF was built. Select the passage in the source editor or compile again.',
+        );
+      if (selected) {
+        const target = matchPdfText(opened, targetLine, selected);
+        if (target) setEditTarget(target);
+        else
+          onError(
+            'Select the exact LaTeX passage in the source editor, then right-click and choose edit with LLM.',
+          );
+      }
     },
     [builtRevision, root, documents, onError, openFile],
   );
@@ -405,6 +434,8 @@ export default function Workspace({
                   line={line}
                   navigation={navigation}
                   readOnly={gitBusy === 'pull' || fileBusy || reloadFailed}
+                  onEditMenu={canRequestEdit ? setEditMenu : undefined}
+                  onEdit={setEditTarget}
                   onPasteImage={importImage}
                   onError={onError}
                   onLocation={updateLocation}
@@ -425,6 +456,7 @@ export default function Workspace({
                     artifact={artifact}
                     active={mode !== 'source'}
                     defaultZoom={settings.pdfZoom}
+                    onEditMenu={canRequestEdit ? setEditMenu : undefined}
                     onSource={openSource}
                   />
                 </Suspense>
@@ -463,7 +495,26 @@ export default function Workspace({
           />
         </div>
       </div>
+      {canRequestEdit && editMenu && (
+        <SelectionMenu menu={editMenu} close={closeMenu} onError={onError} />
+      )}
       <Suspense fallback={null}>
+        {canRequestEdit && editTarget && (
+          <EditDialog
+            key={JSON.stringify([
+              settings.llm.provider,
+              settings.llm.profiles[settings.llm.provider],
+            ])}
+            documents={documents}
+            target={editTarget}
+            settings={settings.llm}
+            onClose={() => {
+              setEditTarget(undefined);
+              setLine(undefined);
+              setNavigation((value) => value + 1);
+            }}
+          />
+        )}
         {searchOpen && (
           <ProjectSearch
             api={api}

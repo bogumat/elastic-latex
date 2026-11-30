@@ -2,6 +2,8 @@ import { memo, useEffect, useRef } from 'react';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import type { Document, Documents } from './documents';
+import { capture, type EditTarget } from '../llm/selection';
+import type { OpenEditMenu } from '../llm/SelectionMenu';
 import { measure } from '../../performance/probes';
 import { clipboardTable } from './paste/tables';
 import { sourceLocation, type SourceLocation } from './outline';
@@ -13,6 +15,8 @@ export const Editor = memo(function Editor({
   navigation = 0,
   readOnly = false,
   onPasteImage,
+  onEditMenu,
+  onEdit,
   onError,
   onLocation,
 }: {
@@ -21,6 +25,8 @@ export const Editor = memo(function Editor({
   line?: number;
   navigation?: number;
   readOnly?: boolean;
+  onEditMenu?: OpenEditMenu;
+  onEdit: (target: EditTarget) => void;
   onPasteImage: (image: Blob) => Promise<string>;
   onError: (message: string) => void;
   onLocation: (location: SourceLocation) => void;
@@ -137,5 +143,26 @@ export const Editor = memo(function Editor({
       ]),
     });
   }, [documents, file, readOnly]);
-  return <div className="editor-host" ref={host} aria-label={`Source editor: ${file.path}`} />;
+  return (
+    <div
+      onContextMenu={(event) => {
+        if (!onEditMenu || readOnly || !view.current) return;
+        const { main, ranges } = view.current.state.selection;
+        if (main.empty || ranges.length !== 1) return;
+        const pos = view.current.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (pos === null || pos < main.from || pos > main.to) return;
+        event.preventDefault();
+        const target = capture(file, main.from, main.to);
+        onEditMenu({
+          x: event.clientX,
+          y: event.clientY,
+          text: target.source,
+          edit: () => onEdit(target),
+        });
+      }}
+      className="editor-host"
+      ref={host}
+      aria-label={`Source editor: ${file.path}`}
+    />
+  );
 });

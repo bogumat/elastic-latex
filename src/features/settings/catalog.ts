@@ -6,6 +6,7 @@ export const categories = [
   'Files & Saving',
   'Workspace',
   'PDF Viewer',
+  'LLM Editing',
 ] as const;
 export interface SettingDefinition {
   key: keyof EditorSettings;
@@ -20,6 +21,12 @@ const themes = [
   { value: 'system', label: 'System' },
 ];
 export const settingsCatalog: SettingDefinition[] = [
+  {
+    key: 'llm',
+    category: 'LLM Editing',
+    label: 'Enable LLM editing',
+    description: 'Edit with LLM, Ollama, Anthropic, OpenAI, provider, API key and model settings.',
+  },
   {
     key: 'theme',
     category: 'Appearance',
