@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { desktop, type Backend, type Project, type Toolchain } from '../shared/contracts/backend';
-import type { Documents } from '../features/editor/documents';
+import type { Document, Documents } from '../features/editor/documents';
 import { Editor } from '../features/editor/Editor';
 import { EditorTabs } from '../features/editor/EditorTabs';
 import { FileTree } from '../features/projects/FileTree';
@@ -18,21 +18,35 @@ import { Sidebar } from '../features/projects/Sidebar';
 import { Breadcrumbs } from '../features/projects/Breadcrumbs';
 import type { SourceLocation } from '../features/editor/outline';
 import { darkTheme, type EditorSettings } from '../features/settings/preferences';
-import { ProjectOperations } from './project-operations';
+import { ProjectOperations, type WorkspaceControl } from './project-operations';
 import { useProjectActions } from './useProjectActions';
 import { useBuild } from './useBuild';
+import type { PdfDestination } from '../features/preview/usePdfDestination';
 import { BuildPanel } from '../features/build/BuildPanel';
 import { SaveIndicator } from '../features/editor/SaveIndicator';
 import { Divider } from '../shared/Divider';
 import { pasteImage } from '../features/editor/paste/images';
 import { SelectionMenu, type EditMenu } from '../features/llm/SelectionMenu';
-import { matchPdfText, type EditTarget } from '../features/llm/selection';
+import {
+  fitsModelPassage,
+  matchPdfText,
+  sourceTarget,
+  type EditTarget,
+} from '../features/llm/selection';
 
 const InlineEdit = lazy(() => import('../features/llm/InlineEdit'));
+const PassageReview = lazy(() => import('../features/llm/PassageReview'));
+const DiskReview = lazy(() => import('../features/editor/DiskReview'));
 const Preview = lazy(() => import('../features/preview/Preview'));
 const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
 const QuickOpen = lazy(() => import('../features/projects/QuickOpen'));
 const GitPanel = lazy(() => import('../features/git/GitPanel'));
+
+interface InlineOptions {
+  returnToPage?: number;
+  instruction?: string;
+  compose?: boolean;
+}
 
 interface WorkspaceProps {
   api: Backend;
@@ -46,7 +60,7 @@ interface WorkspaceProps {
   onError: (message: string) => void;
   settings: EditorSettings;
   onSettings: (category: 'All' | 'LLM Editing') => void;
-  control: React.RefObject<{ save: () => Promise<void>; busy: () => boolean } | null>;
+  control: React.RefObject<WorkspaceControl | null>;
 }
 export default function Workspace({
   api,
@@ -82,20 +96,34 @@ export default function Workspace({
   const effectiveTheme = darkTheme(settings);
   useEffect(() => documents.configure(settings), [documents, settings, effectiveTheme]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [reviewFile, setReviewFile] = useState<Document>();
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
   const [editMenu, setEditMenu] = useState<EditMenu>();
-  const previewPane = useRef<HTMLDivElement>(null);
-  const [editTarget, setEditTarget] = useState<
-    EditTarget & { id: number; returnToPage?: number }
-  >();
-  const openEdit = useCallback(
-    (target: EditTarget, returnToPage?: number) =>
-      setEditTarget((previous) => ({ ...target, returnToPage, id: (previous?.id ?? 0) + 1 })),
-    [],
+  const [pdfDestination, setPdfDestination] = useState<PdfDestination>();
+  const [editTarget, setEditTarget] = useState<EditTarget & InlineOptions & { id: number }>();
+  const [passage, setPassage] = useState<EditTarget & { id: number }>();
+  const openReview = useCallback(
+    (target: EditTarget) => {
+      if (!fitsModelPassage(target.source)) {
+        onError('Select a smaller passage to review (up to 128 KiB).');
+        return;
+      }
+      setEditTarget(undefined);
+      setPassage((previous) => ({ ...target, id: (previous?.id ?? 0) + 1 }));
+    },
+    [onError],
   );
+  const openEdit = useCallback((target: EditTarget, options: InlineOptions = {}) => {
+    if (!options.instruction) setPassage(undefined);
+    setEditTarget((previous) => ({
+      ...target,
+      ...options,
+      id: (previous?.id ?? 0) + 1,
+    }));
+  }, []);
   const closeMenu = useCallback(() => setEditMenu(undefined), []);
   const openSequence = useRef(0);
   const operations = useMemo(() => new ProjectOperations(documents), [documents]);
@@ -105,7 +133,8 @@ export default function Workspace({
   );
   const building = operation?.kind === 'build';
   const gitBusy = operation?.kind === 'git' ? operation.action : null;
-  const fileBusy = operation?.kind === 'files' || operation?.kind === 'reload';
+  const leaving = operation?.kind === 'leave';
+  const fileBusy = leaving || operation?.kind === 'files' || operation?.kind === 'reload';
   const { result, artifact, builtRevision, log, panel, setPanel, compile, invalidate } = useBuild({
     api,
     documents,
@@ -161,6 +190,9 @@ export default function Workspace({
     [api, documents, root],
   );
   const file = files.find((file) => file.path === active) ?? files[0];
+  useEffect(() => {
+    if (!canRequestEdit || mode === 'pdf' || passage?.file !== file) setPassage(undefined);
+  }, [canRequestEdit, mode, passage, file]);
   const saveAll = useCallback(async () => {
     const { active, reloadRequired } = operations.snapshot();
     if (reloadRequired)
@@ -169,11 +201,19 @@ export default function Workspace({
     await documents.saveAll();
   }, [documents, operations]);
   useEffect(() => {
-    control.current = { save: saveAll, busy: () => !!operations.snapshot().active };
+    control.current = {
+      save: saveAll,
+      busy: () => !!operations.snapshot().active,
+      leave: (action) =>
+        operations.run({ kind: 'leave' }, async () => {
+          await documents.saveAll();
+          await action();
+        }),
+    };
     return () => {
       control.current = null;
     };
-  }, [control, saveAll, operations]);
+  }, [control, saveAll, operations, documents]);
   const openFile = useCallback(
     (path: string, targetLine?: number, preview = false) => {
       const request = ++openSequence.current;
@@ -194,7 +234,8 @@ export default function Workspace({
   );
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if (!event.metaKey && !event.ctrlKey) return;
+      if (operations.snapshot().active?.kind === 'leave' || (!event.metaKey && !event.ctrlKey))
+        return;
       if (event.key.toLowerCase() === 'b') {
         event.preventDefault();
         setSidebarHidden((value) => !value);
@@ -221,9 +262,10 @@ export default function Workspace({
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [compile]);
+  }, [compile, operations]);
   const openSource = useCallback(
     async (path: string, targetLine: number, selected: string | undefined, page: number) => {
+      setPdfDestination(undefined);
       setMode((previous) => (previous === 'pdf' ? 'split' : previous));
       const opened = await openFile(path, targetLine);
       if (!opened) return;
@@ -233,18 +275,19 @@ export default function Workspace({
         );
       if (selected) {
         const target = matchPdfText(opened, targetLine, selected);
-        if (target) openEdit(target, mode === 'pdf' ? page : undefined);
+        if (target) openEdit(target, { returnToPage: mode === 'pdf' ? page : undefined });
         else
           onError('Select the exact LaTeX passage in the source editor, then press ⌘K to edit it.');
       }
     },
     [builtRevision, root, documents, onError, openFile, openEdit, mode],
   );
+  const currentPdf = !!artifact && builtRevision === `${root}:${documents.revisions()}`;
   const freshness = !artifact
     ? 'No preview yet'
     : result?.status !== 'succeeded'
       ? 'Earlier successful build'
-      : builtRevision !== `${root}:${documents.revisions()}`
+      : !currentPdf
         ? 'PDF out of date'
         : 'Last build succeeded';
   async function exportPdf() {
@@ -412,9 +455,57 @@ export default function Workspace({
             <button onClick={() => setQuickOpen(true)} title="Quick Open (⌘P)">
               Quick Open
             </button>
+            {mode !== 'pdf' && artifact && file?.path.endsWith('.tex') && (
+              <button
+                disabled={!currentPdf || !!operation || reloadFailed}
+                title={
+                  currentPdf
+                    ? 'Locate the current source line in the PDF'
+                    : 'Compile the current source to locate this line'
+                }
+                onClick={() => {
+                  const line = file.state.doc.lineAt(file.state.selection.main.head).number;
+                  setPdfDestination({ buildId: artifact.buildId, path: file.path, line });
+                  if (mode === 'source') setMode('split');
+                }}
+              >
+                Show in PDF
+              </button>
+            )}
+            {canRequestEdit && file && mode !== 'pdf' && (
+              <>
+                <button
+                  title="Generate LaTeX at the cursor or from the selected text"
+                  onClick={() => {
+                    const target = sourceTarget(file, 'write');
+                    if (target) openEdit(target, { compose: true });
+                    else onError('Use a single selection or cursor to write LaTeX.');
+                  }}
+                >
+                  Write LaTeX
+                </button>
+                <button
+                  title="Review the source selection or current line (⌥⌘K)"
+                  onClick={() => {
+                    const target = sourceTarget(file);
+                    if (target) openReview(target);
+                    else onError('Select a passage or place the cursor on a nonempty source line.');
+                  }}
+                >
+                  Review passage
+                </button>
+              </>
+            )}
             <div className="view-switch" aria-label="Workspace view">
               {(['source', 'split', 'pdf'] as const).map((view) => (
-                <button key={view} aria-pressed={mode === view} onClick={() => setMode(view)}>
+                <button
+                  key={view}
+                  aria-pressed={mode === view}
+                  onClick={() => {
+                    setPdfDestination(undefined);
+                    setMode(view);
+                  }}
+                >
                   {view === 'pdf' ? 'PDF' : view[0].toUpperCase() + view.slice(1)}
                 </button>
               ))}
@@ -442,6 +533,7 @@ export default function Workspace({
                   readOnly={gitBusy === 'pull' || fileBusy || reloadFailed}
                   onEditMenu={canRequestEdit ? setEditMenu : undefined}
                   onEdit={openEdit}
+                  onReview={openReview}
                   onPasteImage={importImage}
                   onError={onError}
                   onLocation={updateLocation}
@@ -452,15 +544,44 @@ export default function Workspace({
                   <p>Select a source file to begin.</p>
                 </div>
               )}
+              {canRequestEdit && passage && passage.file === file && mode !== 'pdf' && (
+                <Suspense fallback={null}>
+                  <PassageReview
+                    key={JSON.stringify([
+                      passage.id,
+                      settings.llm.provider,
+                      settings.llm.profiles[settings.llm.provider],
+                    ])}
+                    documents={documents}
+                    root={root}
+                    target={passage}
+                    settings={settings.llm}
+                    onSettings={() => onSettings('LLM Editing')}
+                    onRevise={(quote, instruction) => openEdit(quote, { instruction })}
+                    onClose={() => {
+                      setPassage(undefined);
+                      setLine(undefined);
+                      setNavigation((value) => value + 1);
+                    }}
+                  />
+                </Suspense>
+              )}
             </section>
             <Divider />
-            <div className="preview-pane" ref={previewPane}>
+            <div className="preview-pane">
               {artifact ? (
                 <Suspense fallback={<div className="empty-state">Loading PDF tools…</div>}>
                   <Preview
                     api={api}
                     artifact={artifact}
                     active={mode !== 'source'}
+                    destination={
+                      pdfDestination &&
+                      ('page' in pdfDestination ||
+                        (currentPdf && pdfDestination.path === file?.path))
+                        ? pdfDestination
+                        : undefined
+                    }
                     defaultZoom={settings.pdfZoom}
                     onEditMenu={canRequestEdit ? setEditMenu : undefined}
                     onSource={openSource}
@@ -505,25 +626,37 @@ export default function Workspace({
         <SelectionMenu menu={editMenu} close={closeMenu} onError={onError} />
       )}
       <Suspense fallback={null}>
+        {reviewFile && documents.files.get(reviewFile.path) === reviewFile && (
+          <DiskReview
+            documents={documents}
+            file={reviewFile}
+            onClose={() => setReviewFile(undefined)}
+            onResolve={async (comparison, choice) => {
+              await operations.run({ kind: 'files' }, () =>
+                documents.resolveDisk(comparison, choice),
+              );
+              onError('');
+            }}
+          />
+        )}
         {canRequestEdit &&
           editTarget &&
           documents.files.get(editTarget.path) === editTarget.file && (
             <InlineEdit
               key={editTarget.id}
               documents={documents}
+              root={root}
               target={editTarget}
+              initialInstruction={editTarget.instruction}
+              initialCompose={editTarget.compose}
               onSettings={() => onSettings('LLM Editing')}
               onError={onError}
               settings={settings.llm}
               onClose={() => {
                 setEditTarget(undefined);
-                if (editTarget.returnToPage && mode === 'split') {
+                if (editTarget.returnToPage && artifact && mode === 'split') {
+                  setPdfDestination({ buildId: artifact.buildId, page: editTarget.returnToPage });
                   setMode('pdf');
-                  requestAnimationFrame(() =>
-                    previewPane.current
-                      ?.querySelector<HTMLElement>(`[data-page="${editTarget.returnToPage}"]`)
-                      ?.focus({ preventScroll: true }),
-                  );
                   return;
                 }
                 setLine(undefined);
@@ -552,6 +685,11 @@ export default function Workspace({
       </Suspense>
       <footer className="status-bar">
         <SaveIndicator file={file} building={building || !!gitBusy} />
+        {file?.status === 'error' && (
+          <button disabled={!!operation || reloadFailed} onClick={() => setReviewFile(file)}>
+            Compare with disk
+          </button>
+        )}
         <span>{freshness}</span>
         <span className="muted">
           {desktop ? 'Local · pdfLaTeX' : 'Browser sample'}

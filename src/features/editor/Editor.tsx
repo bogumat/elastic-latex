@@ -2,7 +2,7 @@ import { memo, useEffect, useRef } from 'react';
 import { EditorView } from '@codemirror/view';
 import { Compartment, EditorState, StateEffect } from '@codemirror/state';
 import type { Document, Documents } from './documents';
-import { capture, isEditShortcut, type EditTarget } from '../llm/selection';
+import { capture, isEditShortcut, sourceTarget, type EditTarget } from '../llm/selection';
 import type { OpenEditMenu } from '../llm/SelectionMenu';
 import { measure } from '../../performance/probes';
 import { clipboardTable } from './paste/tables';
@@ -17,6 +17,7 @@ export const Editor = memo(function Editor({
   onPasteImage,
   onEditMenu,
   onEdit,
+  onReview,
   onError,
   onLocation,
 }: {
@@ -27,6 +28,7 @@ export const Editor = memo(function Editor({
   readOnly?: boolean;
   onEditMenu?: OpenEditMenu;
   onEdit: (target: EditTarget) => void;
+  onReview: (target: EditTarget) => void;
   onPasteImage: (image: Blob) => Promise<string>;
   onError: (message: string) => void;
   onLocation: (location: SourceLocation) => void;
@@ -85,7 +87,11 @@ export const Editor = memo(function Editor({
     }
     editor.focus();
     callbacks.current.onLocation(sourceLocation(editor.state));
-    return documents.bindEditor(file, (spec) => editor.dispatch(spec));
+    return documents.bindEditor(
+      file,
+      (spec) => editor.dispatch(spec),
+      () => editor.focus(),
+    );
   }, [documents, file, line, navigation]);
   useEffect(() => {
     const editor = view.current!;
@@ -146,21 +152,19 @@ export const Editor = memo(function Editor({
   return (
     <div
       onKeyDownCapture={(event) => {
-        if (
-          !onEditMenu ||
-          readOnly ||
-          !view.current ||
-          !isEditShortcut(event) ||
-          event.target !== view.current.contentDOM
-        )
+        if (!onEditMenu || readOnly || !view.current || event.target !== view.current.contentDOM)
           return;
-        const { main, ranges } = view.current.state.selection;
-        if (ranges.length !== 1) return;
-        const range = main.empty ? file.state.doc.lineAt(main.head) : main;
-        if (range.from === range.to) return;
+        const review =
+          (event.metaKey || event.ctrlKey) &&
+          event.altKey &&
+          !event.shiftKey &&
+          (event.code === 'KeyK' || event.key.toLowerCase() === 'k');
+        if (!review && !isEditShortcut(event)) return;
+        const target = sourceTarget(file, review ? 'review' : 'edit');
+        if (!target) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) onEdit(capture(file, range.from, range.to));
+        if (!event.repeat) (review ? onReview : onEdit)(target);
       }}
       onContextMenu={(event) => {
         if (!onEditMenu || readOnly || !view.current) return;
@@ -175,6 +179,7 @@ export const Editor = memo(function Editor({
           y: event.clientY,
           text: target.source,
           edit: () => onEdit(target),
+          review: () => onReview(target),
         });
       }}
       className="editor-host"

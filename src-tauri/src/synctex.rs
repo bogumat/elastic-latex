@@ -9,6 +9,13 @@ pub struct SourceLocation {
     pub line: usize,
 }
 
+#[derive(Debug, Serialize)]
+pub struct PdfLocation {
+    pub page: u32,
+    pub x: f64,
+    pub y: f64,
+}
+
 fn parse(project: &Project, output: &str) -> Result<SourceLocation> {
     let mut input = None;
     for line in output.lines() {
@@ -59,17 +66,59 @@ pub async fn locate(
     if page == 0 || !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
         return Err("Invalid PDF position.".into());
     }
-    if !pdf.with_extension("synctex.gz").is_file() {
-        return Err(
-            "This build has no SyncTeX data. Compile again to enable PDF-to-source navigation."
-                .into(),
-        );
+    let mut command = Command::new(executable);
+    command
+        .args(["edit", "-o"])
+        .arg(format!("{page}:{x:.4}:{y:.4}:{}", pdf.display()));
+    parse(project, &query(project, pdf, command).await?)
+}
+
+pub async fn locate_pdf(
+    project: &Project,
+    pdf: &Path,
+    executable: &Path,
+    path: &str,
+    line: usize,
+) -> Result<PdfLocation> {
+    let input = project.resolve(path)?;
+    if line == 0 || input.extension().and_then(|ext| ext.to_str()) != Some("tex") {
+        return Err("Choose a line in a LaTeX source file.".into());
     }
-    let mut child = Command::new(executable)
-        .arg("edit")
+    let mut command = Command::new(executable);
+    command
+        .args(["view", "-i"])
+        .arg(format!("{line}:0:{}", input.display()))
         .arg("-o")
-        .arg(format!("{page}:{x:.4}:{y:.4}:{}", pdf.display()))
+        .arg(pdf);
+    let output = query(project, pdf, command).await?;
+    for record in output.split("\nPage:").skip(1) {
+        let mut lines = record.lines();
+        let Some(page) = lines.next().and_then(|s| s.trim().parse::<u32>().ok()) else {
+            continue;
+        };
+        let coordinate = |key: &str| {
+            lines
+                .clone()
+                .find_map(|s| s.strip_prefix(key))
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        if let (Some(x), Some(y)) = (coordinate("x:"), coordinate("y:")) {
+            if page > 0 {
+                return Ok(PdfLocation { page, x, y });
+            }
+        }
+    }
+    Err("No PDF position found for this source line.".into())
+}
+
+async fn query(project: &Project, pdf: &Path, mut command: Command) -> Result<String> {
+    if !pdf.with_extension("synctex.gz").is_file() {
+        return Err("This build has no SyncTeX data. Compile again to enable navigation.".into());
+    }
+    let mut child = command
         .env_remove("SYNCTEX_EDITOR")
+        .env_remove("SYNCTEX_VIEWER")
         .current_dir(&project.root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -78,7 +127,7 @@ pub async fn locate(
         .spawn()
         .map_err(|error| format!("Could not run SyncTeX: {error}"))?;
     let stdout = child.stdout.take().unwrap();
-    let output = tokio::time::timeout(Duration::from_secs(5), async {
+    tokio::time::timeout(Duration::from_secs(5), async {
         let mut bytes = Vec::new();
         stdout
             .take(64 * 1024 + 1)
@@ -90,13 +139,12 @@ pub async fn locate(
         }
         let status = child.wait().await.map_err(|error| error.to_string())?;
         if !status.success() {
-            return Err("SyncTeX could not find a source location here.".into());
+            return Err("SyncTeX could not find a matching location.".into());
         }
         Ok::<String, String>(String::from_utf8_lossy(&bytes).into_owned())
     })
     .await
-    .map_err(|_| "SyncTeX lookup timed out.")??;
-    parse(project, &output)
+    .map_err(|_| "SyncTeX lookup timed out.")?
 }
 
 #[cfg(test)]
@@ -151,30 +199,11 @@ mod tests {
         assert_eq!(built.result.status, "succeeded", "{}", built.result.log);
         let pdf = built.artifact.unwrap();
         for line in [1, 3] {
-            let input = project.root.join("chapters/my chapter.tex");
-            let query = Command::new(&executable)
-                .arg("view")
-                .arg("-i")
-                .arg(format!("{line}:0:{}", input.display()))
-                .arg("-o")
-                .arg(&pdf)
-                .env_remove("SYNCTEX_VIEWER")
-                .current_dir(&project.root)
-                .output()
-                .await
-                .unwrap();
-            let output = String::from_utf8_lossy(&query.stdout);
-            let value = |key: &str| {
-                output
-                    .lines()
-                    .find_map(|entry| entry.strip_prefix(key))
-                    .unwrap()
-                    .trim()
-                    .to_string()
-            };
-            let page = value("Page:").parse().unwrap();
-            let x = value("x:").parse().unwrap();
-            let y = value("y:").parse().unwrap();
+            let PdfLocation { page, x, y } =
+                locate_pdf(&project, &pdf, &executable, "chapters/my chapter.tex", line)
+                    .await
+                    .unwrap();
+            assert_eq!(page, if line == 1 { 1 } else { 2 });
             let location = locate(&project, &pdf, &executable, page, x, y)
                 .await
                 .unwrap();

@@ -25,6 +25,23 @@ async function calls(page: Page) {
       ).elasticTest.calls,
   );
 }
+
+test('protects the saved buffer during a slow project switch and resumes editing after failure', async ({
+  page,
+}) => {
+  await open(page, '?switchfailure=1');
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('Saved before switching');
+  await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
+  await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'false');
+  await page.keyboard.press('Meta+s');
+  expect((await calls(page)).filter((call) => call.command === 'compile')).toHaveLength(0);
+  await page.evaluate(() => (window as unknown as { finishSwitch: () => void }).finishSwitch());
+  await expect(page.getByRole('alert')).toContainText('unavailable');
+  await expect(page.locator('.cm-content')).toHaveAttribute('contenteditable', 'true');
+  await expect(page.locator('.cm-content')).toContainText('Saved before switching');
+  expect((await calls(page)).filter((call) => call.command === 'compile')).toHaveLength(0);
+});
 async function imagePaste(page: Page) {
   await page.locator('.cm-content').evaluate((element) => {
     const canvas = document.createElement('canvas');
@@ -81,6 +98,35 @@ test('Command-S keeps edits and does not compile when saving fails', async ({ pa
   expect((await calls(page)).some((call) => call.command === 'compile')).toBe(false);
   await expect(page.locator('.cm-content')).toContainText('Retained change');
 });
+
+for (const choice of ['disk', 'editor'] as const) {
+  test(`reviews an external change and uses the ${choice} version`, async ({ page }) => {
+    await open(page, '?conflict=1');
+    await page.keyboard.insertText('Local draft ');
+    await page.getByRole('button', { name: 'Compare with disk' }).click();
+    const review = page.getByRole('dialog', { name: 'Compare main.tex with disk' });
+    await expect(review.getByRole('textbox', { name: 'Editor version', exact: true })).toHaveValue(
+      /Local draft/,
+    );
+    await expect(review.getByRole('textbox', { name: 'Disk version', exact: true })).toHaveValue(
+      'Externally edited document',
+    );
+    if (choice === 'disk') {
+      await review.getByRole('button', { name: 'Use disk version in editor' }).click();
+      await expect(page.locator('.cm-content')).toHaveText('Externally edited document');
+      await page.locator('.cm-content').click();
+      await page.keyboard.press('Meta+z');
+      await expect(page.locator('.cm-content')).toContainText('Local draft');
+    } else {
+      await review.getByRole('button', { name: 'Save editor version to disk' }).click();
+      await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+      const write = (await calls(page)).filter((entry) => entry.command === 'save_file').at(-1);
+      expect(write?.args.expectedVersion).toBe('external');
+      expect(write?.args.text).toContain('Local draft');
+    }
+    await expect(review).toHaveCount(0);
+  });
+}
 
 test('Command-S during a build queues saving the latest changes before the next compile', async ({
   page,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { Backend, BuildResult, Toolchain } from '../shared/contracts/backend';
 import type { Documents } from '../features/editor/documents';
-import type { Artifact } from '../features/preview/Preview';
+import type { Artifact } from '../features/preview/usePdfDocument';
 import type { ProjectOperations } from './project-operations';
 
 export function useBuild({
@@ -42,7 +42,7 @@ export function useBuild({
       return;
     }
     if (active) {
-      pending.current = true;
+      if (active.kind !== 'leave') pending.current = true;
       return;
     }
     setLog('');

@@ -1,25 +1,20 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { usePdfDocument, type Artifact } from './usePdfDocument';
+import { PageNavigation } from './PageNavigation';
+import { usePdfDestination, type PdfDestination } from './usePdfDestination';
 import './text-layer.css';
 import type { OpenEditMenu } from '../llm/SelectionMenu';
 import { PdfPage } from './PdfPage';
-import { layoutPages, pageScrollTop, visiblePages, type PageSize } from './layout';
+import { layoutPages, pageScrollTop, visiblePages, surfaceBounds } from './layout';
 import { RenderQueue } from './render-queue';
 import { measure } from '../../performance/probes';
 import type { Backend } from '../../shared/contracts/backend';
 
-GlobalWorkerOptions.workerSrc = workerUrl;
-export interface Artifact {
-  projectId: string;
-  buildId: string;
-}
-
-// Page geometry stays mounted; canvases and text layers are limited to the viewport.
 export default memo(function Preview({
   api,
   artifact,
   active,
+  destination,
   onSource,
   onEditMenu,
   defaultZoom = 0,
@@ -27,16 +22,13 @@ export default memo(function Preview({
   api: Backend;
   artifact: Artifact;
   active: boolean;
+  destination?: PdfDestination;
   onEditMenu?: OpenEditMenu;
   onSource: (path: string, line: number, selected: string | undefined, page: number) => void;
   defaultZoom?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const [loaded, setDocument] = useState<{
-    pdf: PDFDocumentProxy;
-    sizes: PageSize[];
-    buildId: string;
-  }>();
+  const { loaded, error: loadError } = usePdfDocument(api, artifact);
   const pdf = loaded?.pdf;
   const queue = useRef(new RenderQueue());
   const [range, setRange] = useState({ first: 0, last: 0 });
@@ -45,7 +37,7 @@ export default memo(function Preview({
   useEffect(() => setZoom(defaultZoom), [defaultZoom]);
   const [width, setWidth] = useState(500);
   const [visible, setVisible] = useState(!document.hidden);
-  const [loading, setLoading] = useState(true);
+  const [paintedBuild, setPaintedBuild] = useState<string>();
   const [error, setError] = useState('');
   const lookupSequence = useRef(0);
   useEffect(
@@ -54,9 +46,12 @@ export default memo(function Preview({
     },
     [artifact.buildId],
   );
-  const ready = useCallback(() => setLoading(false), []);
+  const loadedId = loaded?.buildId;
+  const ready = useCallback(() => setPaintedBuild(loadedId), [loadedId]);
+  useEffect(() => setError(''), [artifact]);
   const locate = useCallback(
     async (page: number, x: number, y: number, selected?: string) => {
+      if (loadedId !== artifact.buildId) return;
       const sequence = ++lookupSequence.current;
       setError('');
       try {
@@ -67,65 +62,14 @@ export default memo(function Preview({
         if (sequence === lookupSequence.current) setError(String(reason));
       }
     },
-    [api, artifact.projectId, artifact.buildId, onSource],
+    [api, artifact.projectId, artifact.buildId, loadedId, onSource],
   );
-  useEffect(() => {
-    let obsolete = false;
-    let task: ReturnType<typeof getDocument> | undefined;
-    setLoading(true);
-    setError('');
-    void api
-      .readArtifact(artifact.projectId, artifact.buildId)
-      .then((bytes) => {
-        if (obsolete) return;
-        const base = new URL('./pdf/', document.baseURI).href;
-        task = getDocument({
-          data: new Uint8Array(bytes),
-          cMapUrl: `${base}cmaps/`,
-          cMapPacked: true,
-          standardFontDataUrl: `${base}standard_fonts/`,
-          wasmUrl: `${base}wasm/`,
-        });
-        return task.promise.then(async (next) => {
-          const sizes: PageSize[] = [];
-          // Read dimensions only, with bounded concurrency; never paint offscreen pages.
-          for (let first = 1; first <= next.numPages; first += 8) {
-            if (obsolete) return;
-            sizes.push(
-              ...(await Promise.all(
-                Array.from(
-                  { length: Math.min(8, next.numPages - first + 1) },
-                  async (_, offset) => {
-                    const source = await next.getPage(first + offset);
-                    const viewport = source.getViewport({ scale: 1 });
-                    return { width: viewport.width, height: viewport.height };
-                  },
-                ),
-              )),
-            );
-          }
-          if (!obsolete) {
-            setPage((p) => Math.min(p, next.numPages));
-            setDocument({ pdf: next, sizes, buildId: artifact.buildId });
-          }
-        });
-      })
-      .catch((reason) => {
-        if (!obsolete) {
-          setError(String(reason));
-          setLoading(false);
-        }
-      });
-    return () => {
-      obsolete = true;
-      void task?.destroy();
-    };
-  }, [api, artifact.projectId, artifact.buildId]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const observer = new ResizeObserver(([entry]) => {
       clearTimeout(timer);
-      timer = setTimeout(() => setWidth(entry.contentRect.width), 150);
+      if (entry.contentRect.width > 0)
+        timer = setTimeout(() => setWidth(entry.contentRect.width), 150);
     });
     observer.observe(host.current!);
     const visibility = () => setVisible(!document.hidden);
@@ -142,6 +86,7 @@ export default memo(function Preview({
   );
   useEffect(() => {
     const viewport = host.current!;
+    if (!active || !layouts.length) return;
     let frame = 0;
     const update = () => {
       const {
@@ -173,6 +118,26 @@ export default memo(function Preview({
     // Page/range changes from scrolling must not reset scroll position.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layouts, active]);
+  const bounds = useMemo(() => surfaceBounds(layouts), [layouts]);
+  const marker = usePdfDestination(
+    api,
+    artifact,
+    destination,
+    active && loadedId === artifact.buildId ? pdf : undefined,
+    layouts,
+    host,
+    setError,
+  );
+  const focused = useRef<PdfDestination>(undefined);
+  useLayoutEffect(() => {
+    if (marker && 'page' in marker.request && focused.current !== marker.request) {
+      const element = host.current?.querySelector<HTMLElement>(`[data-page="${marker.page}"]`);
+      if (element) {
+        element.focus({ preventScroll: true });
+        focused.current = marker.request;
+      }
+    }
+  }, [range, marker]);
   const firstRendered = Math.max(0, range.first - 1);
   const lastRendered = Math.min(layouts.length - 1, range.last + 1);
   const renderCount = Math.max(1, lastRendered - firstRendered + 1);
@@ -182,25 +147,7 @@ export default memo(function Preview({
   return (
     <section className="preview" aria-label="PDF preview">
       <div className="pane-toolbar">
-        <div className="toolbar-group">
-          <button
-            disabled={!pdf || page <= 1}
-            onClick={() => goToPage(page - 1)}
-            aria-label="Previous page"
-          >
-            ‹
-          </button>
-          <span>
-            {page} / {pdf?.numPages ?? '—'}
-          </span>
-          <button
-            disabled={!pdf || page >= pdf.numPages}
-            onClick={() => goToPage(page + 1)}
-            aria-label="Next page"
-          >
-            ›
-          </button>
-        </div>
+        <PageNavigation page={page} total={pdf?.numPages ?? 0} goToPage={goToPage} />
         <div className="toolbar-group">
           <button
             onClick={() => setZoom((z) => Math.max(0.25, (z || 1) - 0.25))}
@@ -217,33 +164,38 @@ export default memo(function Preview({
         </div>
       </div>
       <div className="pdf-viewport" ref={host}>
-        <div className="pdf-pages">
+        <div className="pdf-pages" style={bounds}>
           {pdf &&
-            layouts.map((layout, index) => (
-              <PdfPage
-                key={`${pdf.loadingTask.docId}:${index}`}
-                pdf={pdf}
-                page={index + 1}
-                layout={layout}
-                queue={queue.current}
-                enabled={visible && active && index >= firstRendered && index <= lastRendered}
-                pixelBudget={Math.floor((8 * 1024 * 1024) / (renderCount * 2))}
-                onReady={ready}
-                onError={setError}
-                onLocate={locate}
-                onEditMenu={loaded?.buildId === artifact.buildId ? onEditMenu : undefined}
-              />
-            ))}
+            visible &&
+            active &&
+            layouts.slice(firstRendered, lastRendered + 1).map((layout, offset) => {
+              const index = firstRendered + offset;
+              return (
+                <PdfPage
+                  key={`${pdf.loadingTask.docId}:${index}`}
+                  pdf={pdf}
+                  page={index + 1}
+                  layout={layout}
+                  queue={queue.current}
+                  marker={marker?.page === index + 1 ? marker.point : undefined}
+                  pixelBudget={Math.floor((8 * 1024 * 1024) / (renderCount * 2))}
+                  onReady={ready}
+                  onError={setError}
+                  onLocate={locate}
+                  onEditMenu={loaded?.buildId === artifact.buildId ? onEditMenu : undefined}
+                />
+              );
+            })}
         </div>
       </div>
-      {loading && (
+      {paintedBuild !== artifact.buildId && !loadError && !error && (
         <div className="preview-notice" role="status">
           Updating PDF…
         </div>
       )}
-      {error && (
+      {(loadError || error) && (
         <div className="preview-notice error" role="alert">
-          {error}
+          {loadError || error}
         </div>
       )}
     </section>

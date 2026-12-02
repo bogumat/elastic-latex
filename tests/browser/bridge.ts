@@ -9,6 +9,22 @@ let reloadAttempts = 0;
 let mainPath = 'main.tex';
 const extraFiles = new Map<string, string>();
 const folders = new Set<string>();
+if (new URLSearchParams(location.search).has('llmcontext')) {
+  source = [
+    '\\documentclass{article}',
+    '\\input{preamble}',
+    '\\addbibresource{refs.bib}',
+    '\\begin{document}',
+    '\\section{Results}',
+    'The detector uses a fixed threshold.',
+    'Hello Elastic',
+    'Figure~\\ref{fig:detector} shows the result.',
+    '\\label{fig:detector}',
+    '\\end{document}',
+  ].join('\n');
+  extraFiles.set('preamble.tex', '\\newcommand{\\papervec}[1]{\\mathbf{#1}}\n% Unsent setup note');
+  extraFiles.set('refs.bib', '@article{Rao2024,\n title = {Unsent bibliography title}\n}');
+}
 if (new URLSearchParams(location.search).has('editorui')) {
   folders.add('chapters');
   extraFiles.set(
@@ -32,7 +48,8 @@ const calls: { command: string; args: unknown }[] = [];
 Object.assign(globalThis, { elasticTest: { calls } });
 
 function fixturePdf() {
-  const count = new URLSearchParams(location.search).has('multipage') ? 40 : 1;
+  const pages = new URLSearchParams(location.search).get('multipage');
+  const count = pages === '300' ? 300 : pages ? 40 : 1;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${count} >>`,
@@ -63,12 +80,36 @@ mockIPC(
   async (command, args) => {
     calls.push({ command, args });
     switch (command) {
+      case 'read_llm_source_window': {
+        const { path } = args as { path: string };
+        if (path === mainPath) return { text: source, tail: '' };
+        if (extraFiles.has(path)) return { text: extraFiles.get(path), tail: '' };
+        throw new Error('Missing context file');
+      }
       case 'list_ollama_models':
         return ['test-local:latest'];
+      case 'review_llm_passage': {
+        const { source, focus } = args as { source: string; focus: string };
+        if (
+          new URLSearchParams(location.search).has('slowreview') &&
+          calls.filter((c) => c.command === command).length === 1
+        )
+          await new Promise<void>((resolve) => Object.assign(window, { finishReview: resolve }));
+        if (focus === 'latex') return [];
+        return [
+          { quote: 'Hello', comment: 'Address the intended reader.' },
+          { quote: 'Elastic', comment: 'Explain the name on first use.' },
+        ].filter((n) => source.includes(n.quote));
+      }
       case 'generate_llm_edit': {
         const first = calls.filter((call) => call.command === command).length === 1;
         if (first && new URLSearchParams(location.search).has('slowllm'))
           await new Promise<void>((resolve) => Object.assign(window, { finishSlowEdit: resolve }));
+        const { format } = args as { format?: string };
+        if (format === 'table')
+          return '\\begin{tabular}{lr}\nSample & Count \\\\\nA & 17 \\\\\nB & 23\n\\end{tabular}';
+        if (format === 'equation') return '\\[x^2\\]';
+        if (format) return 'The trial tested 23 samples.';
         return first ? 'Edited passage' : 'Second draft';
       }
       case 'cancel_llm_edit':
@@ -85,6 +126,10 @@ mockIPC(
         if (new URLSearchParams(location.search).has('cancelpicker')) return null;
         return '/test/project';
       case 'open_project':
+        if (new URLSearchParams(location.search).has('switchfailure') && recent.length) {
+          await new Promise<void>((resolve) => Object.assign(window, { finishSwitch: resolve }));
+          throw new Error('The selected folder is unavailable.');
+        }
         if ((args as { initialize?: boolean }).initialize) source = 'New article starter';
         recent = [{ name: 'Test article', path: (args as { path: string }).path }];
         return { id: 'test', ...recent[0] };
@@ -120,6 +165,9 @@ mockIPC(
           caseSensitive: boolean;
           overlays: Record<string, string>;
         };
+        if (query === 'hold scan') {
+          await new Promise<void>((resolve) => Object.assign(window, { finishScan: resolve }));
+        }
         const all = new Map([
           ...extraFiles,
           ...(mainPath ? [[mainPath, source] as [string, string]] : []),
@@ -209,6 +257,17 @@ mockIPC(
           throw new Error('Files temporarily unavailable');
         return { 'main.tex': { text: source, version, lineEnding: '\n' } };
       case 'save_file': {
+        if (new URLSearchParams(location.search).has('conflict')) {
+          if (version === '1') {
+            source = 'Externally edited document';
+            version = 'external';
+          }
+          if ((args as { expectedVersion: string }).expectedVersion !== version)
+            throw new Error('File changed on disk');
+          source = (args as { text: string }).text;
+          version += '-saved';
+          return version;
+        }
         if (new URLSearchParams(location.search).has('saveerror'))
           throw new Error('File changed on disk');
         const { path, text } = args as { path: string; text: string };
@@ -231,6 +290,11 @@ mockIPC(
           log: failed ? 'Test error' : 'Test build complete',
           elapsedMs: 200,
         };
+      }
+      case 'pdf_location': {
+        const { path, line } = args as { path: string; line: number };
+        if (path !== mainPath || line !== 3) throw new Error('No matching PDF position.');
+        return { page: 35, x: 160, y: 250 };
       }
       case 'source_location':
         if (new URLSearchParams(location.search).has('nosynctex'))

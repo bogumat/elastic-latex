@@ -2,7 +2,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::{Component, Path, PathBuf},
 };
 
@@ -157,18 +157,46 @@ pub fn create(project: &Project, relative: &str, directory: bool) -> Result<()> 
     })
 }
 
-pub fn read(project: &Project, path: &str) -> Result<FileData> {
+const MAX_SOURCE: usize = 16 * 1024 * 1024;
+const SOURCE_TOO_LARGE: &str = "Source files larger than 16 MiB are not supported.";
+
+// None means that this otherwise supported file exceeds the caller's scan budget.
+pub fn source_bytes(project: &Project, path: &str, budget: usize) -> Result<Option<Vec<u8>>> {
     let path = project.resolve(path)?;
-    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 16 * 1024 * 1024 {
-        return Err("Source files larger than 16 MiB are not supported by this prototype.".into());
+    let metadata = fs::metadata(&path).map_err(|e| e.to_string())?;
+    if !metadata.is_file() {
+        return Err("Choose a regular source file.".into());
     }
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let version = digest(&bytes);
+    if metadata.len() > MAX_SOURCE as u64 {
+        return Err(SOURCE_TOO_LARGE.into());
+    }
+    let limit = budget.min(MAX_SOURCE);
+    if metadata.len() > limit as u64 {
+        return Ok(None);
+    }
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    fs::File::open(path)
+        .and_then(|file| file.take(limit as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > limit {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
+pub fn source_text(bytes: Vec<u8>) -> Result<String> {
     let text = String::from_utf8(bytes)
         .map_err(|_| "This file is not UTF-8. Convert its encoding before editing.".to_string())?;
     if text.contains('\0') {
         return Err("This appears to be a binary file.".into());
     }
+    Ok(text)
+}
+
+pub fn read(project: &Project, path: &str) -> Result<FileData> {
+    let bytes = source_bytes(project, path, MAX_SOURCE)?.ok_or(SOURCE_TOO_LARGE)?;
+    let version = digest(&bytes);
+    let text = source_text(bytes)?;
     let line_ending = if text.contains("\r\n") { "\r\n" } else { "\n" }.into();
     Ok(FileData {
         text,
@@ -184,7 +212,9 @@ pub fn save(project: &Project, relative: &str, text: &str, expected: &str) -> Re
     let path = project.resolve(relative)?;
     let check = || -> Result<()> {
         if digest(&fs::read(&path).map_err(|e| e.to_string())?) != expected {
-            return Err("File changed on disk. Your edits are retained; reopen after resolving the external change.".into());
+            return Err(
+                "File changed on disk. Choose Compare with disk to review both versions.".into(),
+            );
         }
         Ok(())
     };

@@ -5,6 +5,7 @@ export interface EditMenu {
   y: number;
   text: string;
   edit: () => void;
+  review?: () => void;
 }
 export type OpenEditMenu = (menu: EditMenu) => void;
 
@@ -43,7 +44,7 @@ export function SelectionMenu({
       aria-label="Selection actions"
       style={{
         left: Math.max(4, Math.min(menu.x, innerWidth - 228)),
-        top: Math.max(4, Math.min(menu.y, innerHeight - 90)),
+        top: Math.max(4, Math.min(menu.y, innerHeight - (menu.review ? 120 : 90))),
       }}
     >
       <button
@@ -55,6 +56,17 @@ export function SelectionMenu({
       >
         edit with LLM <kbd aria-hidden="true">⌘K</kbd>
       </button>
+      {menu.review && (
+        <button
+          role="menuitem"
+          onClick={() => {
+            close();
+            menu.review?.();
+          }}
+        >
+          Review passage <kbd aria-hidden="true">⌥⌘K</kbd>
+        </button>
+      )}
       <button
         role="menuitem"
         onClick={() => {

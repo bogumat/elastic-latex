@@ -753,6 +753,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "objc2-foundation",
+ "regex",
  "reqwest",
  "security-framework",
  "serde",

@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test';
 test('real PDF worker renders locally, replacements stay bounded, and failure retains the previous page', async ({
   page,
 }) => {
+  // Allow for 30 sequential replacements while enforcing a deadline on each one.
+  test.setTimeout(60_000);
   const errors: string[] = [];
   const remote: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -22,9 +24,11 @@ test('real PDF worker renders locally, replacements stay bounded, and failure re
   await expect(page.locator('.cm-content')).toContainText('Hello Elastic');
   for (let build = 0; build < 30; build++) {
     await page.getByRole('button', { name: '▷ Compile' }).click();
-    await expect
-      .poll(() => page.evaluate(() => performance.getEntriesByName('elastic:pdf-visible').length))
-      .toBeGreaterThan(build);
+    await page.waitForFunction(
+      (previous) => performance.getEntriesByName('elastic:pdf-visible').length > previous,
+      build,
+      { timeout: 5_000 },
+    );
     await expect(page.locator('.textLayer')).toContainText('Elastic PDF test');
     expect(await page.locator('.pdf-page canvas').count()).toBe(1);
     await expect.poll(() => page.workers().length).toBeLessThanOrEqual(1);

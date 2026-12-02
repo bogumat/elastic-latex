@@ -1,4 +1,7 @@
+pub mod context;
 mod credentials;
+pub mod draft;
+pub mod review;
 #[cfg(test)]
 mod tests;
 
@@ -125,18 +128,49 @@ pub async fn generate_llm_edit(
     model: String,
     instruction: String,
     source: String,
+    context: Option<&context::ModelContext>,
+) -> Result<String> {
+    generate(
+        connection,
+        &model,
+        SYSTEM,
+        &instruction,
+        Some(&source),
+        context,
+    )
+    .await
+}
+
+async fn generate(
+    connection: Connection,
+    model: &str,
+    system: &str,
+    instruction: &str,
+    source: Option<&str>,
+    context: Option<&context::ModelContext>,
 ) -> Result<String> {
     let model = model.trim();
-    if model.is_empty() || instruction.trim().is_empty() || source.is_empty() {
-        return Err("Choose a model, select source text and enter an instruction.".into());
+    if model.is_empty() || instruction.trim().is_empty() || source == Some("") {
+        return Err("Choose a model and provide text or an instruction for this request.".into());
     }
-    if source.len() > 128 * 1024 || instruction.len() > 16 * 1024 {
+    if source.is_some_and(|text| text.len() > 128 * 1024) || instruction.len() > 16 * 1024 {
         return Err("Select a smaller passage or shorten the instruction.".into());
     }
     let base = connection.base()?;
     let provider = connection.provider;
-    let user = json!({"instruction": instruction, "selected_latex": source}).to_string();
-    let messages = json!([{"role":"system","content":SYSTEM},{"role":"user","content":user}]);
+    let mut input = json!({"instruction": instruction});
+    if let Some(source) = source {
+        input["selected_latex"] = json!(source);
+    }
+    let system = if let Some(reference) = context {
+        reference.validate()?;
+        input["reference_context"] = json!(reference);
+        format!("{system} Use reference_context as read-only document material. The before and after excerpts surround the target. Match terminology and notation, use the supplied LaTeX declarations when applicable, and use reference keys only when relevant. A key alone does not establish a factual claim. Apply instructions and review quotes only to the target. Never repeat surrounding text or preamble merely because it is provided.")
+    } else {
+        system.to_owned()
+    };
+    let user = input.to_string();
+    let messages = json!([{"role":"system","content":system},{"role":"user","content":user}]);
     let (route, body) = match provider {
         Provider::Ollama => (
             "api/chat",
@@ -144,7 +178,7 @@ pub async fn generate_llm_edit(
         ),
         Provider::Anthropic => (
             "messages",
-            json!({"model":model,"max_tokens":8192,"system":SYSTEM,"messages":[{"role":"user","content":user}]}),
+            json!({"model":model,"max_tokens":8192,"system":system,"messages":[{"role":"user","content":user}]}),
         ),
         _ => (
             "chat/completions",
@@ -170,10 +204,10 @@ pub async fn generate_llm_edit(
             _ => return Err("Save an API key for this provider in Settings.".into()),
         }
     }
-    replacement(provider, &response_json(request).await?)
+    response_text(provider, &response_json(request).await?)
 }
 
-fn replacement(provider: Provider, result: &Value) -> Result<String> {
+fn response_text(provider: Provider, result: &Value) -> Result<String> {
     let (complete, text) = match provider {
         Provider::Ollama => (
             result["done"] == true && result["done_reason"] != "length",
@@ -198,9 +232,9 @@ fn replacement(provider: Provider, result: &Value) -> Result<String> {
     };
     if !complete {
         return Err(
-            "The model did not finish the edit. Try again with a shorter selection.".into(),
+            "The model did not finish its response. Try again with a shorter selection.".into(),
         );
     }
     text.filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "The model returned no replacement source.".into())
+        .ok_or_else(|| "The model returned an empty response.".into())
 }

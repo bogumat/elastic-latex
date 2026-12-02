@@ -1,4 +1,5 @@
-use crate::projects::{Project, Result};
+use crate::projects::{source_bytes, source_text, Project, Result};
+use regex::RegexBuilder;
 use serde::Serialize;
 use std::{collections::HashMap, fs};
 
@@ -72,11 +73,19 @@ pub struct SearchResults {
     pub limited: bool,
     pub skipped: usize,
 }
+fn read_for_search(project: &Project, path: &str, remaining: &mut usize) -> Result<Option<String>> {
+    let Some(bytes) = source_bytes(project, path, *remaining)? else {
+        return Ok(None);
+    };
+    *remaining -= bytes.len();
+    source_text(bytes).map(Some)
+}
+
 pub fn search(
     project: &Project,
     query: &str,
     case_sensitive: bool,
-    overlays: HashMap<String, String>,
+    mut overlays: HashMap<String, String>,
 ) -> Result<SearchResults> {
     if query.is_empty() || query.len() > 4096 || query.contains(['\n', '\r']) {
         return Err("Enter a single-line search of up to 4,096 bytes.".into());
@@ -85,41 +94,40 @@ pub fn search(
     {
         return Err("Open buffers exceed the 32 MiB project-search limit.".into());
     }
-    let query = if case_sensitive {
-        query.to_string()
-    } else {
-        query.to_lowercase()
-    };
+    // Unicode simple case folding matches the editor's literal /iu replacement.
+    let pattern = RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|error| error.to_string())?;
     let mut result = SearchResults {
         hits: Vec::new(),
         limited: false,
         skipped: 0,
     };
-    let mut bytes = 0;
+    let mut remaining = 64 * 1024 * 1024;
     for path in files(project)? {
-        let text = if let Some(text) = overlays.get(&path) {
-            text.clone()
+        let text = if let Some(text) = overlays.remove(&path) {
+            if text.len() > remaining {
+                result.limited = true;
+                break;
+            }
+            remaining -= text.len();
+            text
         } else {
-            match crate::projects::read(project, &path) {
-                Ok(file) => file.text,
+            match read_for_search(project, &path, &mut remaining) {
+                Ok(Some(text)) => text,
+                Ok(None) => {
+                    result.limited = true;
+                    break;
+                }
                 Err(_) => {
                     result.skipped += 1;
                     continue;
                 }
             }
         };
-        bytes += text.len();
-        if bytes > 64 * 1024 * 1024 {
-            result.limited = true;
-            break;
-        }
         for (index, line) in text.lines().enumerate() {
-            let found = if case_sensitive {
-                line.contains(&query)
-            } else {
-                line.to_lowercase().contains(&query)
-            };
-            if found {
+            if pattern.is_match(line) {
                 if result.hits.len() == 500 {
                     result.limited = true;
                     return Ok(result);
@@ -138,6 +146,32 @@ pub fn search(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_scan_counts_invalid_text_and_stops_before_reading_past_its_budget() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("a.tex"), [0xff; 4]).unwrap();
+        fs::write(folder.path().join("b.tex"), "abc").unwrap();
+        let project = Project::open(folder.path()).unwrap();
+        let mut remaining = 6;
+        assert!(read_for_search(&project, "a.tex", &mut remaining).is_err());
+        assert_eq!(remaining, 2);
+        assert!(read_for_search(&project, "b.tex", &mut remaining)
+            .unwrap()
+            .is_none());
+        assert_eq!(remaining, 2);
+    }
+
+    #[test]
+    fn literal_search_uses_unicode_simple_folding_and_treats_punctuation_literally() {
+        let folder = tempfile::tempdir().unwrap();
+        fs::write(folder.path().join("a.tex"), "ſample.\r\nsampleX\r\nSAMPLE.").unwrap();
+        let project = Project::open(folder.path()).unwrap();
+        let result = search(&project, "sample.", false, HashMap::new()).unwrap();
+        assert_eq!(
+            result.hits.iter().map(|hit| hit.line).collect::<Vec<_>>(),
+            [1, 3]
+        );
+    }
     #[test]
     fn search_reads_dirty_buffers_and_respects_case() {
         let folder = tempfile::tempdir().unwrap();

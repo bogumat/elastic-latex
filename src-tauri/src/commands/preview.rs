@@ -18,18 +18,41 @@ pub async fn source_location(
 ) -> Result<synctex::SourceLocation> {
     // Serialize with publication/project switching, which can remove the artifact.
     let _operation = state.operation.lock().await;
-    state.idle()?;
-    let project = state.project(&project_id)?;
-    let pdf = artifact_path(&state, &project_id, &build_id)?;
-    let tools = state.toolchain.get_or_init(builds::discover).await;
-    let executable = PathBuf::from(
-        tools
-            .latexmk
-            .as_ref()
-            .ok_or("Install a TeX distribution with SyncTeX.")?,
-    )
-    .with_file_name("synctex");
+    let (project, pdf, executable) = sync_inputs(&state, &project_id, &build_id).await?;
     synctex::locate(&project, &pdf, &executable, page, x, y).await
+}
+
+#[tauri::command]
+pub async fn pdf_location(
+    project_id: String,
+    build_id: String,
+    path: String,
+    line: usize,
+    state: State<'_, AppState>,
+) -> Result<synctex::PdfLocation> {
+    let _operation = state.operation.lock().await;
+    let (project, pdf, executable) = sync_inputs(&state, &project_id, &build_id).await?;
+    synctex::locate_pdf(&project, &pdf, &executable, &path, line).await
+}
+
+async fn sync_inputs(
+    state: &AppState,
+    project_id: &str,
+    build_id: &str,
+) -> Result<(crate::projects::Project, PathBuf, PathBuf)> {
+    state.idle()?;
+    let project = state.project(project_id)?;
+    let pdf = artifact_path(state, project_id, build_id)?;
+    let tools = state.toolchain.get_or_init(builds::discover).await;
+    let latexmk = tools
+        .latexmk
+        .as_ref()
+        .ok_or("Install a TeX distribution with SyncTeX.")?;
+    Ok((
+        project,
+        pdf,
+        PathBuf::from(latexmk).with_file_name("synctex"),
+    ))
 }
 
 #[tauri::command]

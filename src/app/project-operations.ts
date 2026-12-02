@@ -2,7 +2,17 @@ import type { Documents } from '../features/editor/documents';
 import type { GitAction } from '../features/git/api';
 
 export type ProjectOperation =
-  { kind: 'build' } | { kind: 'files' } | { kind: 'git'; action: GitAction } | { kind: 'reload' };
+  | { kind: 'build' }
+  | { kind: 'files' }
+  | { kind: 'git'; action: GitAction }
+  | { kind: 'reload' }
+  | { kind: 'leave' };
+
+export interface WorkspaceControl {
+  save: () => Promise<void>;
+  busy: () => boolean;
+  leave: (action: () => Promise<void>) => Promise<void>;
+}
 
 interface OperationState {
   active: ProjectOperation | null;

@@ -1,6 +1,6 @@
 # Elastic
 
-A local LaTeX editor for macOS. This repository contains the first working performance prototype described in [ARCHITECTURE.md](ARCHITECTURE.md).
+A local LaTeX editor for macOS. The architecture proposal includes a [review of the implementation and remaining priorities](ARCHITECTURE.md#implementation-review--2-december-2026).
 
 ## Run
 
@@ -55,12 +55,12 @@ Install your own normal Rust toolchain for ongoing development; `/private/tmp` i
 - **⌘,** / the gear button opens searchable Settings, including from the welcome screen. Categories cover Appearance, Editor, Files & Saving, Workspace and PDF Viewer. App and PDF themes are independent; PDF supports Light/Dark/Follow App/System. Editor, autosave, tab/reveal and default view/zoom preferences persist locally. Manual ⌘S and save-on-close still work with autosave disabled.
 - Edit UTF-8 LaTeX/BibTeX source in CodeMirror, with syntax highlighting, completions, find/replace, line numbers, and retained tab selections/undo history.
 - The source editor uses the system spell-checker as you type. Right-click an underlined word for suggestions. Toggle **Check spelling** in **Settings → Editor**.
-- Revision-aware autosave, atomic replacement, preserved LF/CRLF and file permissions, and pre-write external-change checks. Failed writes keep edits dirty. Closing the window and switching projects flush pending saves.
+- Revision-aware autosave, atomic replacement, preserved LF/CRLF and file permissions, and pre-write external-change checks. If a save fails, choose **Compare with disk** in the status bar. Review both versions and choose which to keep. Taking the disk version creates an undoable edit. Saving the editor version checks the disk hash again. Closing the window and switching projects flush pending saves.
 - Explicit root selection. Prefer `main.tex`, otherwise automatically choose only a single top-level candidate. If there are several, open the desired source and select it in **Root**.
 - Local `latexmk`/pdfLaTeX compilation, cancellation of the process group, a 120-second timeout, bounded logs, and file/line diagnostics.
 - Incremental build directories and stable successful PDF artifacts. Failed/cancelled builds retain the previous preview; edits during compilation mark the result out of date.
-- Locally bundled PDF.js worker/resources, continuous scrolling with offscreen canvas eviction, selectable text, page navigation, zoom, fit width, and PDF export.
-- Double-click PDF text or images to open the matching `.tex` source line using SyncTeX. PDF-only view switches to Split so the source is visible. Recompile after source changes for accurate navigation.
+- The PDF viewer mounts visible pages and their neighbors. Type a page number and press Return to jump, or use the previous/next buttons. Zoom, fit width, text selection and PDF export work offline.
+- Double-click PDF text or images to open the matching `.tex` source line. To go the other way, place the cursor in a compiled source file and choose **Show in PDF**. Elastic marks the position using SyncTeX and opens Split view when needed. Recompile after source changes to refresh the map.
 - Collapse environments, multiline brace groups, and section contents using the arrows beside source line numbers; click the folded placeholder to expand again. Folding only affects display; hidden text is still saved and compiled.
 - LaTeX completion uses **Tab** to accept, **↑/↓** to choose, and **Esc** to dismiss; **Enter** inserts a newline. Square brackets offer context-specific options for floats, image sizing, standard document classes, alignment, and common packages such as geometry and hyperref. Key/value options also suggest common values; custom values remain editable. These are curated suggestions, not a complete catalog of every LaTeX package.
 - Completing `\begin` opens an environment picker. Choose a name such as `itemize` with Tab to insert an indented block with its matching `\end`; list templates include the first `\item`. Tab also expands a manually typed opening such as `\begin{itemize}` and moves between template fields. Completing an existing block preserves its body and closing tag. `\end` and `\end{…}` suggest the innermost open environment in the current source file, respecting nesting and ignoring comments and literal examples.
@@ -77,18 +77,38 @@ The Settings catalog is data-driven (`src/features/settings/catalog.ts`), with v
 | Files & Saving | Autosave, autosave delay (0.25–3 seconds), preview tabs |
 | Workspace | Automatic active-file reveal, default project layout |
 | PDF Viewer | Independent PDF theme, default zoom |
-| LLM Editing | Enable selection edits, choose a provider and model, manage API keys |
+| LLM Editing | Enable passage reviews and selection edits, choose a provider and model, manage API keys |
 
 PDF dark mode changes the viewer background, controls and rendered page colors. It inverts page colors, including embedded images, using a display filter. It does not change the PDF file or exported colors, reload the PDF, or reset scrolling. Use PDF Light mode when inspecting original image/chart colors. Default zoom changes apply to the current preview; default workspace layout is used the next time a project opens. Autosave retains the five-second ceiling during continuous typing. Disabling preview tabs pins existing preview tabs.
 
 Further candidates found in the code review are TeX engine/toolchain selection (`builds.rs` currently discovers latexmk/pdfLaTeX), configurable build timeout (currently 120 seconds), search exclusions/file types (`project_index.rs`), keyboard shortcut overrides, and PDF resolution/cache limits. These require backend/validation or performance work before exposing them as working settings; they are not currently controls.
 
-## Edit with LLM
+## Write and edit LaTeX with an LLM
 
 LLM editing is off by default. In **Settings → LLM Editing**, enable it and choose a provider.
 
 - **Local Ollama** connects to a separately running Ollama server, initially at `http://127.0.0.1:11434`. Install models through Ollama. Click **List installed models** and choose the exact tag in **Model name**, or type it directly. Elastic only needs the server URL and tag.
 - **OpenAI** and **Anthropic** use your model ID and API key. **OpenAI-compatible server** accepts an API base URL, a model ID and an optional key. **Save key** stores the credential in macOS Keychain for that endpoint. **Remove key** deletes it.
+
+### Write LaTeX
+
+Choose **Write LaTeX** in the source toolbar to insert at the cursor or replace selected notes. On a blank source line, **⌘K** opens the same composer. Choose **From prompt**, **Prose**, **Equation**, **Table**, or **List**. Describe what to generate, or select notes as input and leave the additional instructions empty. Expand **Context** to see the selected material and any additional references the model will receive.
+
+For example, select a few rows of measurements, choose **Table**, and press **Generate**. Inspect the proposed LaTeX, then choose **Replace selection**. For a new paragraph, place the cursor where it belongs, choose **Prose**, and enter the points to cover. **Insert** places the previewed draft at that position. Both actions support one-step undo.
+
+### Choose what the model sees
+
+**Context** is available in writing, inline editing and passage review. Local Ollama drafts start with **Nearby text** and **LaTeX setup** enabled. Other providers, edits and reviews start with the instruction and target alone. Expand the control to inspect the exact excerpts or change the choices before generating.
+
+| Source | What it contributes |
+| --- | --- |
+| Nearby text | The current section title and up to six neighboring lines on each side of the target, capped at 1.5 KiB per side. Useful for matching terminology and continuing a paragraph. |
+| LaTeX setup | Recognized document class, package, macro, operator and environment declarations from the compile root and up to two direct preamble inputs. Useful for choosing compatible table syntax or reusing a notation macro. |
+| Reference keys | Literal labels and inline bibliography keys from the active source and root, plus entry keys from up to two directly declared BibTeX files. The key identifies an item. Supply the relevant finding separately when asking for a substantive claim. |
+
+Open buffers supply their unsaved text. Elastic reads up to 32 KiB from the beginning of each closed source file and also checks the last 8 KiB of a long compile root for bibliography declarations. It follows literal project-relative paths one level deep. Each interaction keeps a snapshot so its previews and retries agree. Reopen the composer after changing a definition or bibliography to capture the latest version. Nearby excerpts include literal source, including comments within the chosen lines.
+
+### Edit a passage
 
 Select a passage in the source or PDF and press **⌘K** (Ctrl+K on other keyboards), or right-click **edit with LLM**. In source, a cursor on a nonempty line targets that line. The prompt opens directly below the highlighted LaTeX. Type an instruction and press **Return**, or choose **Proofread**, **Tighten** or **Format LaTeX** to generate immediately. **Shift+Return** adds a line to the instruction.
 
@@ -96,9 +116,17 @@ Review the diff and press **Return** to apply it as one undoable edit. Edit the 
 
 PDF selections use SyncTeX to find the source file and line. When the preview is stale or the highlighted text has no unique literal match on that line, Elastic opens the source so you can select the exact LaTeX to edit.
 
+### Review a passage
+
+In the source editor, select a passage or place the cursor on a nonempty line. Choose **Review passage** in the toolbar or selection menu, or press **⌥⌘K** (Ctrl+Alt+K). Inspect the source and model, choose **Clarity**, **Argument** or **LaTeX**, then select **Request review**. The model receives the focus instruction, that passage and any references you enable in **Context**.
+
+Each comment quotes the words it refers to. Click the quote to select it for manual editing, **Dismiss** it, or choose **Revise…** to open ⌘K with the comment as an editable instruction. **Generate** requests a replacement for that quote. Other comments follow edits elsewhere in the file. **Stop** cancels a pending review. Closing the panel discards its comments.
+
+The [editor interaction research](LLM_INTERACTIONS.md) ranks eight interfaces for generating and editing LaTeX.
+
 ## Prototype limits
 
-This is the initial vertical slice, not the first complete release. It does **not** yet provide crash recovery, general external-change watching/reloading or a conflict-resolution UI, persisted editor sessions, template-based project creation, toolchain selection, or automatic compilation. Git pulls explicitly refresh open buffers, and recent working folders are persisted. A save conflict retains your buffer and reports the error; copy valuable unsaved text elsewhere before closing/reopening to resolve it. Force quit and crashes can still lose unsaved edits, including edits held during a build or Git action.
+Recent folders and application settings persist between sessions. Crash recovery, external-change watching, saved tab sessions, project templates, toolchain selection and automatic compilation remain open. A Git pull refreshes open buffers. Force quit and crashes can still lose unsaved edits, including edits held during a build or Git action.
 
 Quick Open/search index text files (`tex`, `bib`, `sty`, `cls`, `txt`, `md`, `csv`, `json`, `yaml`, `yml`), skipping hidden directories, symlinks, `node_modules`, `target` and `dist`. Indexing is limited to 10,000 files, 4,096 folders and 64 levels. Search returns up to 500 matching lines and scans at most 64 MiB per request; open-buffer overlays are limited to 32 MiB. Narrow the query if limits are reached. Replace All is disabled for truncated results or unreadable files. Search and replacement are literal, without regex or whole-word options. Multi-file replacement is not a filesystem transaction: failed saves keep affected edits in their tabs and report errors; other files may already be saved.
 
@@ -141,6 +169,12 @@ ELASTIC_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' np
 ```
 
 The browser tests use an explicit test-only IPC bridge for compile/Git results, plus the actual bundled PDF engine/worker. Rust integration tests exercise real latexmk and real Git against temporary local bare repositories. Fork tests use a fake GitHub CLI; they never create a real fork or push to GitHub. Tests cover malformed URLs, destination collisions, filenames/renames, commit/push/pull, divergence, cancellation, recent-folder history, and buffer reconciliation. A native packaged-app smoke test has also verified project opening, multi-file compilation, and PDF display.
+
+To exercise drafting, inline editing and passage review with synthetic passages, start Ollama locally and substitute an installed model tag in this command.
+
+```sh
+ELASTIC_TEST_MODEL='your-model:tag' cargo test --manifest-path src-tauri/Cargo.toml with_installed_ollama_model -- --ignored
+```
 
 For bounded editor transaction samples, load the browser sample with `?perf=1` and call `window.elasticPerformance()` in developer tools. These timings measure synchronous JavaScript work, not input-to-visible-character latency. Release acceptance requires the native measurements described in [the baseline record](tests/performance/BASELINE.md).
 

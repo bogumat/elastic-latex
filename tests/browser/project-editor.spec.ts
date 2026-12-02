@@ -74,6 +74,30 @@ test('project search opens nested matches and replaces literals across files', a
   await expect(page.locator('.cm-content')).toBeFocused();
 });
 
+test('search skips superseded queries while a disk scan is running', async ({ page }) => {
+  await page.keyboard.press('Meta+Shift+f');
+  const dialog = page.getByRole('dialog', { name: 'Search project', exact: true });
+  const input = dialog.getByLabel('Find', { exact: true });
+  const queries = () =>
+    page.evaluate(() =>
+      (
+        window as unknown as {
+          elasticTest: { calls: { command: string; args: { query: string } }[] };
+        }
+      ).elasticTest.calls
+        .filter((call) => call.command === 'search_project')
+        .map((call) => call.args.query),
+    );
+  await input.fill('hold scan');
+  await expect.poll(queries).toEqual(['hold scan']);
+  await input.fill('intermediate');
+  await page.waitForTimeout(350); // Let this query's debounce expire while the first scan is blocked.
+  await input.fill('searchable');
+  await page.evaluate(() => (window as unknown as { finishScan: () => void }).finishScan());
+  await expect(dialog).toContainText('2 matching lines in 2 files');
+  expect(await queries()).toEqual(['hold scan', 'searchable']);
+});
+
 test('sidebar resizes, collapses, and reveals files opened from Quick Open', async ({ page }) => {
   const divider = page.getByRole('separator', { name: 'Sidebar width', exact: true });
   await divider.focus();

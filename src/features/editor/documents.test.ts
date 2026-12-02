@@ -64,6 +64,44 @@ describe('document save coordination', () => {
     expect(documents.files.get(file.path)).toBe(file);
     documents.dispose();
   });
+  it('writes against the reviewed disk version and keeps the original base if that write fails', async () => {
+    const disk = { ...content, text: 'disk text', version: 'v2' };
+    const saveFile = vi.fn().mockRejectedValueOnce('changed again').mockResolvedValue('v4');
+    const documents = new Documents('project', {
+      saveFile,
+      readFile: vi.fn().mockResolvedValue(disk),
+    });
+    const file = documents.add('main.tex', content);
+    edit(documents, file, 'local ');
+    const review = await documents.compareDisk(file);
+    await expect(documents.resolveDisk(review, 'editor')).rejects.toBe('changed again');
+    expect(file.version).toBe('v1');
+    expect(documents.dirty).toBe(true);
+    await documents.resolveDisk(review, 'editor');
+    expect(saveFile).toHaveBeenCalledWith('project', 'main.tex', 'local ' + content.text, 'v2');
+    expect(file.version).toBe('v4');
+    documents.dispose();
+  });
+
+  it('requires a fresh comparison if either the editor or disk changed during review', async () => {
+    const disk = { text: 'new\nending', lineEnding: '\n', version: 'v2' };
+    const readFile = vi.fn().mockResolvedValue(disk);
+    const documents = new Documents('project', { saveFile: vi.fn(), readFile });
+    const file = documents.add('main.tex', content);
+    edit(documents, file, 'retained ');
+    const stale = await documents.compareDisk(file);
+    edit(documents, file, 'more ');
+    await expect(documents.resolveDisk(stale, 'editor')).rejects.toThrow('editor changed');
+    const review = await documents.compareDisk(file);
+    readFile.mockResolvedValueOnce({ ...disk, version: 'v3' });
+    await expect(documents.resolveDisk(review, 'disk')).rejects.toThrow('changed again');
+    expect(file.state.sliceDoc()).toBe('more retained ' + content.text);
+    await documents.resolveDisk(review, 'disk');
+    expect(file.state.sliceDoc()).toBe('new\nending');
+    expect(documents.dirty).toBe(false);
+    expect(file.version).toBe('v2');
+    documents.dispose();
+  });
   it('retains buffers and undo history when moving a folder, then closes trashed descendants', () => {
     const documents = new Documents('project', { saveFile: vi.fn(), readFile: vi.fn() });
     const file = documents.add('chapters/intro.tex', content);

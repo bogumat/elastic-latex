@@ -80,3 +80,18 @@ Tests cover migration of older preferences, catalog coverage, independent/system
 Page geometry is now memoized by PDF document, viewport width and zoom. Visible-page lookup uses binary search followed by a scan of only the intersecting pages. Page layout objects and render callbacks remain stable across unrelated updates, allowing memoized preview/page components to skip work. Canvas rendering still runs through one shared queue and retains the existing pixel budget.
 
 The new browser regression opens a 40-page PDF, scrolls to page 20, types into source, and waits for autosave. The `pdf-layout` sample count, PDF render count and preview scroll offset remain unchanged. Unit cases cover mixed page sizes, exact boundaries, gaps, empty documents, and visibility across a 2,000-page geometry fixture. The existing 30-build replacement, canvas-budget and scrollbar stability regressions also pass. These verify avoided work and correctness, not native frame latency or total process memory; the native performance acceptance gate remains open.
+
+## Section lookup and long-document preview — 2 December 2026
+
+Run `node --experimental-strip-types tests/performance/outline.mjs` to repeat the current measurement.
+
+The section-lookup comparison used Node 25.2.1 on arm64 and the same CodeMirror version for `39c58c8` and the refactor. The fixture contained 50,000 lines, with a section heading every 1,000 lines and one line of ordinary prose everywhere else. After priming the index, each iteration appended one character on the last line and timed `sourceLocation` on that new editor state. The first 20 iterations warmed up the runtime. Each implementation then contributed 200 timed samples.
+
+| Post-edit lookup | p50 | p95 |
+| --- | ---: | ---: |
+| Whole-document outline cache | 5.30 ms | 5.45 ms |
+| Cached entries per text leaf | 0.03 ms | 0.08 ms |
+
+The timer covers the lookup function. Keystroke dispatch, browser layout and painting are outside the sample.
+
+The long-PDF browser regression now opens a real 300-page PDF, scrolls, jumps to page 300, navigates back to 299 and zooms. It checks at most four mounted page containers at the sampled positions for the test viewport, offscreen page eviction, the existing canvas budget and release of canvases in source-only mode. The previous implementation mounted 40 page containers for its 40-page fixture. Exact page dimensions are still read for the entire PDF. Native launch time, first-page latency and total process memory remain open measurements.

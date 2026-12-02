@@ -390,11 +390,11 @@ select {
   }
 }
 .pdf-pages {
-  padding: 24px;
-  min-width: min-content;
+  position: relative;
 }
 .pdf-page {
-  position: relative;
+  position: absolute;
+  inset-inline: 0;
   margin: 0 auto;
   box-shadow: 0 2px 10px #25324218;
   background: white;
@@ -402,8 +402,25 @@ select {
 .pdf-page canvas {
   display: block;
 }
-.pdf-page + .pdf-page {
-  margin-top: 24px;
+.preview input[aria-label='PDF page number'] {
+  width: 5ch;
+  padding: 2px;
+  text-align: center;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.pdf-source-marker {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid #2371c2;
+  box-shadow: 0 0 0 2px white;
 }
 .preview-notice {
   position: absolute;
@@ -934,6 +951,34 @@ textarea:focus-visible {
 .editor-dialog::backdrop {
   background: #182a3c55;
 }
+.editor-dialog.disk-review {
+  width: min(960px, 94vw);
+}
+.disk-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.disk-versions textarea {
+  display: block;
+  width: 100%;
+  height: min(45vh, 30rem);
+  margin-top: 6px;
+  padding: 8px;
+  resize: none;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.disk-review footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
 .editor-dialog > header {
   display: flex;
   justify-content: space-between;
@@ -1396,4 +1441,127 @@ textarea:focus-visible {
 }
 .llm-key-actions {
   grid-column: 1 / -1;
+}
+
+.passage-review {
+  background: var(--surface);
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  max-height: 42%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.passage-review header,
+.review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.passage-review header small {
+  color: var(--secondary);
+}
+.passage-review header button {
+  margin-left: auto;
+}
+.passage-review summary {
+  cursor: pointer;
+  color: var(--secondary);
+}
+.passage-review details {
+  margin: 5px 0 9px;
+}
+.passage-review pre {
+  white-space: pre-wrap;
+  max-height: 10em;
+  overflow: auto;
+}
+.passage-review ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.passage-review li {
+  border-top: 1px solid var(--border);
+  margin-top: 7px;
+  padding-top: 7px;
+}
+.passage-review p {
+  margin: 4px 0;
+}
+.passage-review [role='alert'] {
+  color: var(--error);
+}
+.passage-review .review-quote {
+  text-align: left;
+  color: var(--accent);
+  padding: 0;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.passage-review .review-quote:hover {
+  text-decoration: underline;
+}
+.review-actions button {
+  font-size: 12px;
+}
+.llm-review-target {
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: 3px;
+}
+
+.llm-insertion-point {
+  border-left: 2px solid var(--accent);
+  margin-right: -2px;
+  pointer-events: none;
+}
+.llm-draft-options {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.llm-draft-options span {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.llm-diff .llm-draft-preview {
+  display: block;
+}
+
+.llm-context {
+  margin: 5px 0 8px;
+  font-size: 12px;
+}
+.llm-context summary {
+  cursor: pointer;
+  color: var(--secondary);
+}
+.llm-context-preview {
+  max-height: 18vh;
+  overflow: auto;
+}
+.llm-context label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.llm-context small {
+  color: var(--secondary);
+}
+.llm-context pre {
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--background);
+  margin: 3px 0 6px;
+  padding: 4px 6px;
 }

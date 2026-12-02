@@ -386,6 +386,40 @@ Restrict desktop permissions to the operations the app needs, following Tauri's 
 
 ## 11. Review notes
 
+### Implementation review — 2 December 2026
+
+This review starts at `39c58c8`, after the selection-editing PR. It follows the path from opening a folder to editing, saving, compiling and navigating the published PDF. It also covers the project index, Git operations, provider requests and the tests around those boundaries.
+
+#### Decisions to keep
+
+| Decision | Why it holds up in this project |
+| --- | --- |
+| Let CodeMirror own text and undo history | Each tab keeps its own immutable editor state. Pasting an image, applying a model proposal and replacing search matches all use transactions. They participate in undo and the same revision tracking as typing. |
+| Serialize operations that depend on disk state | `ProjectOperations` suspends autosave while compilation reads the project. The native build slot and filesystem mutex protect publication and mutation across IPC calls. A failed post-pull reload leaves the editor guarded until the buffers can be reconciled. |
+| Keep editable projects as ordinary files | Relative paths work with TeX and Git directly. Temporary-file replacement preserves permissions, and disk hashes catch external edits before a save replaces the file. These checks also support reviewing a conflict against a specific disk version. |
+| Publish the PDF and its SyncTeX map together | A failed compilation can leave the last successful preview usable. Both navigation directions refer to the build that produced the displayed artifact. The compiler can still reuse its separate incremental directory. |
+| Load optional features on demand | The editor, PDF worker, project search, Git panel, disk comparison and model review have different lifetimes. The welcome screen can render before these modules load. Native provider calls send the selected text on request and keep keys in the OS credential store. |
+| Exercise native services and UI contracts separately | Temporary projects, real Git repositories and real TeX cover filesystem and process behavior. Browser tests use a fixture IPC bridge with real CodeMirror, PDF.js and its worker to check keyboard input, undo, navigation and canvas lifetimes. |
+
+#### Changes made in this branch
+
+| Previous behavior | Implementation and evidence |
+| --- | --- |
+| Every PDF page had a mounted React component, even when only a few canvases were visible. Reaching a distant page required scrolling or repeated clicks. | Keep exact dimensions in memory and mount visible pages plus one neighbor on either side. A single scroll surface preserves the spacing and maximum width of mixed-size pages. The page-number field jumps directly. The 300-page browser fixture reaches page 300 with at most four mounted page elements at the checked positions. |
+| SyncTeX navigation only went from the PDF to source. | **Show in PDF** maps the current source line to a position in the compiled output. The two directions share process timeout, output limits and artifact lookup. The native integration test round-trips text and a figure in an included file with spaces in its name. |
+| Breadcrumb lookup rescanned every source line after each edit and copied the heading list on cursor moves. | Cache heading and literal-environment entries on CodeMirror's immutable text leaves. Unchanged blocks survive edits above them. A binary search selects the active heading. The measured p95 for a post-edit lookup on 50,000 lines fell from 5.45 ms to 0.08 ms. |
+| Project search hashed each disk file, lowercased each line for case-insensitive matching and could run overlapping scans. Replacement used serialized offsets, which drifted after CRLF line breaks. | Read bounded UTF-8 bytes without computing save hashes. Compile an escaped Unicode literal matcher once per query. A dialog runs one scan at a time and skips superseded waiting queries. Replacement walks CodeMirror lines in editor coordinates. Quick Open reuses its ranking during keyboard navigation. |
+| A failed save left a dirty buffer that could block closing the project. The previous switch sequence also allowed edits between its last save and the native folder handoff. | **Compare with disk** shows both versions and lets the user explicitly keep either one. A write uses the reviewed disk hash, and loading the disk version is undoable. Project and window transitions hold the operation lease through the final save and handoff. A failed switch restores editing in the original workspace. |
+
+#### Remaining priorities
+
+1. **Recover unsaved work after process termination.** Autosave and save-on-close cover orderly exits. A recovery journal should store dirty revisions outside the project, pair them with the original disk hash and offer restoration before opening an editable buffer. Exercise force termination during a save and during a long build.
+2. **Measure the first page on long or image-heavy PDFs.** `usePdfDocument` still transfers the whole artifact and reads every page's dimensions in batches of eight before publishing the layout. Measure publication-to-first-paint in the release WebView. Progressive geometry would need to preserve the scroll anchor as estimated page heights become exact.
+3. **Profile folding during ordinary typing.** `latexFolds` caches by the whole document and calls `doc.toString()` on a cache miss. Environment completion separately builds a masked source index. Measure documents with many sections, large verbatim blocks and a long single line before choosing a shared incremental parser.
+4. **Control the lifetime of search and build data.** Each executed search still enumerates the folder and snapshots all open buffers. Closing its dialog can leave the active native scan finishing in the background. Build caches also accumulate across roots and toolchain changes. Per-project index invalidation, cancellable scans and cache eviction each need an explicit lifetime and a size budget.
+5. **Track changes made outside Elastic.** Disk comparison handles a failed write. Changes to an unopened input or image can still leave the PDF marked current. Watch the compiler's input set and reconcile clean buffers separately from dirty ones. A later session-restore feature can reuse that reconciliation when reopening tabs.
+6. **Run the release performance matrix.** The isolated outline timing and browser object counts measure specific costs. Cold and warm launch, input-to-visible latency, idle CPU and settled process memory under repeated compilation still need measurements in the native app. Record those before deciding whether to change the desktop stack.
+
 ### Performance review and prototype decisions — 19 November 2026
 
 Retain Tauri, React, CodeMirror, and PDF.js for the prototype. The existing document already addresses the major hot-path risks: React-controlled editor text, eager PDF rendering, base64 IPC, repeated project scans, and discarded latexmk caches. A framework rewrite is not justified without a failing trace.

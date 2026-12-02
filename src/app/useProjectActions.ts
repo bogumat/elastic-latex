@@ -52,16 +52,14 @@ export function useProjectActions({
   const replaceProject = useCallback(
     (paths: string[], query: string, replacement: string, sensitive: boolean) =>
       operations.run({ kind: 'files' }, async () => {
-        const plans = [];
+        const files = [];
         for (const path of paths) {
-          const file = await documents.open(path);
-          plans.push({
-            file,
-            changes: literalChanges(file.state.sliceDoc(), query, replacement, sensitive),
-          });
+          files.push(await documents.open(path));
         }
         let count = 0;
-        for (const { file, changes } of plans) {
+        for (const file of files) {
+          // Pending pastes can update an earlier buffer while another file is opening.
+          const changes = literalChanges(file.state.doc, query, replacement, sensitive);
           if (!changes.length) continue;
           count += changes.length;
           documents.edit(file, { changes, userEvent: 'input.replace.all' });

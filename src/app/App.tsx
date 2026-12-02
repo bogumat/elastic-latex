@@ -12,6 +12,7 @@ import {
 } from '../shared/contracts/backend';
 import { loadSettings, darkTheme, darkPdfTheme } from '../features/settings/preferences';
 import type { Documents } from '../features/editor/documents';
+import type { WorkspaceControl } from './project-operations';
 
 const Settings = lazy(() => import('../features/settings/Settings'));
 const Workspace = lazy(() => import('./Workspace'));
@@ -61,7 +62,11 @@ export default function App() {
   const onCloneBusy = useCallback((busy: boolean) => {
     cloneBusy.current = busy;
   }, []);
-  const workspace = useRef<{ save: () => Promise<void>; busy: () => boolean }>(null);
+  const workspace = useRef<WorkspaceControl>(null);
+  const leaveWorkspace = useCallback(async (action: () => Promise<void>) => {
+    if (workspace.current) await workspace.current.leave(action);
+    else await action();
+  }, []);
   useEffect(() => {
     let current = true;
     if (!desktop) {
@@ -111,32 +116,33 @@ export default function App() {
             title: mode === 'new' ? 'Choose a folder for the new project' : 'Open working folder',
           }));
         if (!path) return;
-        await workspace.current?.save();
-        const [{ Documents }, next] = await Promise.all([
+        const [{ Documents }] = await Promise.all([
           import('../features/editor/documents'),
-          api.openProject(path, mode === 'new'),
           import('./Workspace'),
         ]);
-        const docs = new Documents(next.id, api);
-        let warning = '';
-        const entries = await api.listEntries(next.id, '').catch((reason) => {
-          warning = String(reason);
-          return [];
+        await leaveWorkspace(async () => {
+          const next = await api.openProject(path, mode === 'new');
+          const docs = new Documents(next.id, api);
+          let warning = '';
+          const entries = await api.listEntries(next.id, '').catch((reason) => {
+            warning = String(reason);
+            return [];
+          });
+          const candidates = entries.filter(
+            (entry) => !entry.directory && entry.path.endsWith('.tex'),
+          );
+          const root =
+            candidates.find((entry) => entry.path === 'main.tex') ??
+            (candidates.length === 1 ? candidates[0] : undefined);
+          documents?.dispose();
+          setInitialRoot(root?.path ?? '');
+          setProject(next);
+          setDocuments(docs);
+          setSession((value) => value + 1);
+          setError(warning);
+          if (root) await docs.open(root.path);
+          if (desktop) setRecent(await recentProjects());
         });
-        const candidates = entries.filter(
-          (entry) => !entry.directory && entry.path.endsWith('.tex'),
-        );
-        const root =
-          entries.find((entry) => entry.path === 'main.tex') ??
-          (candidates.length === 1 ? candidates[0] : undefined);
-        documents?.dispose();
-        setInitialRoot(root?.path ?? '');
-        setProject(next);
-        setDocuments(docs);
-        setSession((value) => value + 1);
-        setError(warning);
-        if (root) await docs.open(root.path);
-        if (desktop) setRecent(await recentProjects());
       } catch (reason) {
         setError(String(reason));
       } finally {
@@ -144,7 +150,7 @@ export default function App() {
         openingRef.current = false;
       }
     },
-    [api, documents],
+    [api, documents, leaveWorkspace],
   );
   const showClone = useCallback(async () => {
     try {
@@ -160,14 +166,15 @@ export default function App() {
     try {
       if (workspace.current?.busy() || cloneBusy.current || openingRef.current)
         throw new Error('Wait for the active operation before closing the folder.');
-      await workspace.current?.save();
-      documents?.dispose();
-      setDocuments(undefined);
-      setProject(undefined);
+      await leaveWorkspace(async () => {
+        documents?.dispose();
+        setDocuments(undefined);
+        setProject(undefined);
+      });
     } catch (reason) {
       setError(String(reason));
     }
-  }, [documents]);
+  }, [documents, leaveWorkspace]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'o' && desktop) {
@@ -188,8 +195,7 @@ export default function App() {
         try {
           if (workspace.current?.busy() || cloneBusy.current || openingRef.current)
             throw new Error('Stop the active operation before closing Elastic.');
-          await workspace.current?.save();
-          await getCurrentWindow().destroy();
+          await leaveWorkspace(() => getCurrentWindow().destroy());
         } catch (reason) {
           setError(String(reason));
         }
@@ -202,7 +208,7 @@ export default function App() {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [leaveWorkspace]);
   return (
     <main className="app">
       {documents && project ? (
