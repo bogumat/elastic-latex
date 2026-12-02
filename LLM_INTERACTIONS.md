@@ -26,13 +26,23 @@ This ordering weights time from intent to usable source, preservation of supplie
 
 ## What changed on this branch
 
-**Write LaTeX** opens at a single cursor or over selected material. Writers can request any LaTeX fragment or choose Prose, Equation, Table or List. The model receives their instructions and any selected material. An empty line also opens drafting with ⌘K. The preview shows the source to insert, or a diff when replacing notes. The insertion point follows changes elsewhere, and typing over it invalidates the draft. Applying is a single undo step.
+**Write LaTeX** opens at a single cursor or over selected material. Writers can request any LaTeX fragment or choose Prose, Equation, Table or List. The model receives their instructions, selected material and enabled document context. An empty line also opens drafting with ⌘K. The preview shows the source to insert, or a diff when replacing notes. The insertion point follows changes elsewhere, and typing over it invalidates the draft. Applying is a single undo step.
 
-**Review passage** opens from the source toolbar, selection menu or ⌥⌘K. It captures a single selection or the current nonempty line. The writer can inspect the exact source, see the provider and model, choose Clarity, Argument or LaTeX, then request a review. The model receives the focus instruction and selected source. For a remote model this is an explicit transfer. Files, paths, logs and surrounding paragraphs stay out of the payload.
+**Review passage** opens from the source toolbar, selection menu or ⌥⌘K. It captures a single selection or the current nonempty line. The writer can inspect the exact source, see the provider and model, choose Clarity, Argument or LaTeX, then request a review. The review initially sends the focus instruction and selected source. Writers can attach the same document context available in drafting. Review comments must still quote the selected passage.
 
 A comment must quote wording that occurs exactly once in the captured passage. Clicking the quote selects it in the editor for manual revision. **Revise…** preloads the comment as an editable ⌘K instruction against that quote. The writer can change the instruction, generate a proposal and inspect the normal undoable diff. Other comments remain available as the document moves. Editing a quoted span marks that comment stale. Ambiguous or invented anchors are discarded, and an unusable response is distinguished from a valid review with zero concerns.
 
 Reviews are temporary and source-only. This keeps the editable LaTeX, including math and macros, visible at the decision point. PDF selections already support ⌘K through SyncTeX. Applying a critique to rendered text would also need to handle expansions that have no unique source span.
+
+## Context for generation
+
+The target and the reference material have different jobs. The target is the text to replace or the insertion point. Additional context can answer three concrete questions.
+
+- **How should the next sentence sound?** A section title and nearby text supply local terminology, voice and the argument on either side of the cursor. Both directions matter when inserting a transition.
+- **Which LaTeX will fit this document?** Package and command declarations let a model reuse a paper’s notation or table style. Elastic extracts complete recognized declarations from the selected compile root and direct preamble inputs. It does not evaluate TeX.
+- **Which references exist?** Labels and bibliography keys help the model spell a cross-reference correctly. A bibliography key gives no evidence about the underlying work. For a literature claim, the author can select a source excerpt or supply the evidence in their instruction.
+
+Each group can be inspected and removed before sending. The native provider layer uses a separate reference field and enforces a combined ceiling of 8.5 KiB across its individual field limits. The same reference snapshot supports retries and proposal comparison. A local collection failure leaves the available groups usable and identifies the missing file in the context control.
 
 ## What to validate next
 

@@ -553,6 +553,7 @@ export default function Workspace({
                       settings.llm.profiles[settings.llm.provider],
                     ])}
                     documents={documents}
+                    root={root}
                     target={passage}
                     settings={settings.llm}
                     onSettings={() => onSettings('LLM Editing')}
@@ -644,6 +645,7 @@ export default function Workspace({
             <InlineEdit
               key={editTarget.id}
               documents={documents}
+              root={root}
               target={editTarget}
               initialInstruction={editTarget.instruction}
               initialCompose={editTarget.compose}

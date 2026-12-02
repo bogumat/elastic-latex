@@ -6,6 +6,8 @@ import type { Documents } from '../editor/documents';
 import { applyReplacement, type EditTarget } from './selection';
 import { providers, type LlmSettings } from './preferences';
 import { attachEdit } from './inline-anchor';
+import { RequestContext, useRequestContext } from './RequestContext';
+import type { ContextGroup } from './context';
 import { useModelRequest } from './useModelRequest';
 
 const suggestions = [
@@ -21,11 +23,17 @@ const formats = {
   list: ['List', 'Enter the items and their order…'],
 } as const;
 type LatexFormat = keyof typeof formats;
-type Proposal = { instruction: string; text: string; format: LatexFormat };
+type Proposal = {
+  instruction: string;
+  text: string;
+  format: LatexFormat;
+  contextGroups: ContextGroup[];
+};
 export default function InlineEdit({
   documents,
   target,
   settings,
+  root,
   initialInstruction = '',
   initialCompose = false,
   onClose,
@@ -35,6 +43,7 @@ export default function InlineEdit({
   documents: Documents;
   target: EditTarget;
   settings: LlmSettings;
+  root: string;
   initialInstruction?: string;
   initialCompose?: boolean;
   onClose: () => void;
@@ -55,9 +64,13 @@ export default function InlineEdit({
   const [error, setError] = useState('');
   const { provider, profiles } = settings;
   const { model, endpoint } = profiles[provider];
+  const context = useRequestContext(documents, target, root, settings, compose);
   const proposal = proposals[index];
   const reviewing =
-    !!proposal && proposal.instruction === instruction && proposal.format === format;
+    !!proposal &&
+    proposal.instruction === instruction &&
+    proposal.format === format &&
+    proposal.contextGroups.join() === context.enabled.join();
   const hasNotes = compose && !!target.source.trim();
   const title = compose ? 'Write LaTeX' : 'Edit with LLM';
   useLayoutEffect(() => {
@@ -98,7 +111,14 @@ export default function InlineEdit({
     input.current?.focus();
   }
   function generate(prompt: string) {
-    if (busy || !model.trim() || (!prompt.trim() && !hasNotes) || !anchor.current) return;
+    if (
+      busy ||
+      context.waiting ||
+      !model.trim() ||
+      (!prompt.trim() && !hasNotes) ||
+      !anchor.current
+    )
+      return;
     setInstruction(prompt);
     setError('');
     input.current?.focus({ preventScroll: true });
@@ -110,11 +130,15 @@ export default function InlineEdit({
           instruction: prompt,
           ...(compose && { format }),
           source: anchor.current!.current().source,
+          ...(context.data && { context: context.data }),
           requestId,
         }),
       (text) => {
         anchor.current!.current();
-        setProposals([...proposals, { instruction: prompt, text, format }]);
+        setProposals([
+          ...proposals,
+          { instruction: prompt, text, format, contextGroups: context.enabled },
+        ]);
         setIndex(proposals.length);
       },
       setError,
@@ -130,6 +154,7 @@ export default function InlineEdit({
     }
   }
   function primary() {
+    if (context.waiting) return;
     if (reviewing && proposal.text !== target.source) apply();
     else void generate(instruction);
   }
@@ -150,6 +175,7 @@ export default function InlineEdit({
     setIndex(next);
     setInstruction(proposals[next].instruction);
     setFormat(proposals[next].format);
+    context.setChoices(proposals[next].contextGroups);
     setError('');
     input.current?.focus({ preventScroll: true });
   }
@@ -193,6 +219,7 @@ export default function InlineEdit({
           <span>{inserting ? 'Insert at cursor' : 'Replace selection'}</span>
         </div>
       )}
+      <RequestContext context={context} target={target} busy={busy} />
       <textarea
         ref={input}
         rows={1}
@@ -279,7 +306,7 @@ export default function InlineEdit({
             )}
             <button
               className="primary llm-primary"
-              disabled={!instruction.trim() && !hasNotes}
+              disabled={context.waiting || (!instruction.trim() && !hasNotes)}
               onClick={primary}
             >
               {primaryLabel} <kbd>↵</kbd>

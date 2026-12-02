@@ -1534,3 +1534,34 @@ textarea:focus-visible {
 .llm-diff .llm-draft-preview {
   display: block;
 }
+
+.llm-context {
+  margin: 5px 0 8px;
+  font-size: 12px;
+}
+.llm-context summary {
+  cursor: pointer;
+  color: var(--secondary);
+}
+.llm-context-preview {
+  max-height: 18vh;
+  overflow: auto;
+}
+.llm-context label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.llm-context small {
+  color: var(--secondary);
+}
+.llm-context pre {
+  font:
+    12px/1.4 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--background);
+  margin: 3px 0 6px;
+  padding: 4px 6px;
+}

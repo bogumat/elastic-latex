@@ -92,9 +92,21 @@ LLM editing is off by default. In **Settings → LLM Editing**, enable it and ch
 
 ### Write LaTeX
 
-Choose **Write LaTeX** in the source toolbar to insert at the cursor or replace selected notes. On a blank source line, **⌘K** opens the same composer. Choose **From prompt**, **Prose**, **Equation**, **Table**, or **List**. Describe what to generate, or select notes as input and leave the additional instructions empty. Only the instruction and selected material are sent.
+Choose **Write LaTeX** in the source toolbar to insert at the cursor or replace selected notes. On a blank source line, **⌘K** opens the same composer. Choose **From prompt**, **Prose**, **Equation**, **Table**, or **List**. Describe what to generate, or select notes as input and leave the additional instructions empty. Expand **Context** to see the selected material and any additional references the model will receive.
 
 For example, select a few rows of measurements, choose **Table**, and press **Generate**. Inspect the proposed LaTeX, then choose **Replace selection**. For a new paragraph, place the cursor where it belongs, choose **Prose**, and enter the points to cover. **Insert** places the previewed draft at that position. Both actions support one-step undo.
+
+### Choose what the model sees
+
+**Context** is available in writing, inline editing and passage review. Local Ollama drafts start with **Nearby text** and **LaTeX setup** enabled. Other providers, edits and reviews start with the instruction and target alone. Expand the control to inspect the exact excerpts or change the choices before generating.
+
+| Source | What it contributes |
+| --- | --- |
+| Nearby text | The current section title and up to six neighboring lines on each side of the target, capped at 1.5 KiB per side. Useful for matching terminology and continuing a paragraph. |
+| LaTeX setup | Recognized document class, package, macro, operator and environment declarations from the compile root and up to two direct preamble inputs. Useful for choosing compatible table syntax or reusing a notation macro. |
+| Reference keys | Literal labels and inline bibliography keys from the active source and root, plus entry keys from up to two directly declared BibTeX files. The key identifies an item. Supply the relevant finding separately when asking for a substantive claim. |
+
+Open buffers supply their unsaved text. Elastic reads up to 32 KiB from the beginning of each closed source file and also checks the last 8 KiB of a long compile root for bibliography declarations. It follows literal project-relative paths one level deep. Each interaction keeps a snapshot so its previews and retries agree. Reopen the composer after changing a definition or bibliography to capture the latest version. Nearby excerpts include literal source, including comments within the chosen lines.
 
 ### Edit a passage
 
@@ -106,7 +118,7 @@ PDF selections use SyncTeX to find the source file and line. When the preview is
 
 ### Review a passage
 
-In the source editor, select a passage or place the cursor on a nonempty line. Choose **Review passage** in the toolbar or selection menu, or press **⌥⌘K** (Ctrl+Alt+K). Inspect the source and model, choose **Clarity**, **Argument** or **LaTeX**, then select **Request review**. The model receives the focus instruction and that passage.
+In the source editor, select a passage or place the cursor on a nonempty line. Choose **Review passage** in the toolbar or selection menu, or press **⌥⌘K** (Ctrl+Alt+K). Inspect the source and model, choose **Clarity**, **Argument** or **LaTeX**, then select **Request review**. The model receives the focus instruction, that passage and any references you enable in **Context**.
 
 Each comment quotes the words it refers to. Click the quote to select it for manual editing, **Dismiss** it, or choose **Revise…** to open ⌘K with the comment as an editable instruction. **Generate** requests a replacement for that quote. Other comments follow edits elsewhere in the file. **Stop** cancels a pending review. Closing the panel discards its comments.
 

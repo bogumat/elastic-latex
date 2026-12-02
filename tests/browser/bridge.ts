@@ -9,6 +9,22 @@ let reloadAttempts = 0;
 let mainPath = 'main.tex';
 const extraFiles = new Map<string, string>();
 const folders = new Set<string>();
+if (new URLSearchParams(location.search).has('llmcontext')) {
+  source = [
+    '\\documentclass{article}',
+    '\\input{preamble}',
+    '\\addbibresource{refs.bib}',
+    '\\begin{document}',
+    '\\section{Results}',
+    'The detector uses a fixed threshold.',
+    'Hello Elastic',
+    'Figure~\\ref{fig:detector} shows the result.',
+    '\\label{fig:detector}',
+    '\\end{document}',
+  ].join('\n');
+  extraFiles.set('preamble.tex', '\\newcommand{\\papervec}[1]{\\mathbf{#1}}\n% Unsent setup note');
+  extraFiles.set('refs.bib', '@article{Rao2024,\n title = {Unsent bibliography title}\n}');
+}
 if (new URLSearchParams(location.search).has('editorui')) {
   folders.add('chapters');
   extraFiles.set(
@@ -64,6 +80,12 @@ mockIPC(
   async (command, args) => {
     calls.push({ command, args });
     switch (command) {
+      case 'read_llm_source_window': {
+        const { path } = args as { path: string };
+        if (path === mainPath) return { text: source, tail: '' };
+        if (extraFiles.has(path)) return { text: extraFiles.get(path), tail: '' };
+        throw new Error('Missing context file');
+      }
       case 'list_ollama_models':
         return ['test-local:latest'];
       case 'review_llm_passage': {

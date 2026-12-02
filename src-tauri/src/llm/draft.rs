@@ -29,6 +29,7 @@ pub async fn generate(
     format: LatexFormat,
     instruction: &str,
     source: &str,
+    context: Option<&super::context::ModelContext>,
 ) -> Result<String> {
     let system = format!(
         "Write LaTeX ready to insert into the author's document. {} Treat any selected text as the author's source material. Preserve supplied facts, numbers, notation, labels, citations and existing macros. Do not invent results, references or citation keys. Use standard LaTeX unless the author supplies a package. Return only the requested source, without Markdown fences, commentary, or a document wrapper unless a complete document is requested.",
@@ -44,5 +45,5 @@ pub async fn generate(
     } else {
         instruction
     };
-    super::generate(connection, model, &system, instruction, selected).await
+    super::generate(connection, model, &system, instruction, selected, context).await
 }

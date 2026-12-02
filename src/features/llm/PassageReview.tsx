@@ -5,6 +5,7 @@ import type { Documents } from '../editor/documents';
 import { attachReview } from './inline-anchor';
 import { providers, type LlmSettings } from './preferences';
 import type { EditTarget } from './selection';
+import { RequestContext, useRequestContext } from './RequestContext';
 import { useModelRequest } from './useModelRequest';
 
 interface ReviewNote {
@@ -14,6 +15,7 @@ interface ReviewNote {
 
 export default function PassageReview({
   documents,
+  root,
   target,
   settings,
   onClose,
@@ -21,6 +23,7 @@ export default function PassageReview({
   onSettings,
 }: {
   documents: Documents;
+  root: string;
   target: EditTarget;
   settings: LlmSettings;
   onClose: () => void;
@@ -35,6 +38,7 @@ export default function PassageReview({
   const submit = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const { busy, run, stop } = useModelRequest();
+  const context = useRequestContext(documents, target, root, settings, false);
   const { provider, profiles } = settings;
   const { endpoint, model } = profiles[provider];
 
@@ -71,6 +75,7 @@ export default function PassageReview({
           model,
           focus,
           source: anchor.current!.current().source,
+          ...(context.data && { context: context.data }),
           requestId,
         }),
       (result) => {
@@ -128,10 +133,7 @@ export default function PassageReview({
       </header>
       {notes === undefined ? (
         <>
-          <details>
-            <summary>Preview source · {target.path}</summary>
-            <pre>{target.source}</pre>
-          </details>
+          <RequestContext context={context} target={target} busy={busy} />
           <div className="review-actions">
             <label>
               Focus{' '}
@@ -151,7 +153,7 @@ export default function PassageReview({
                 className="primary"
                 ref={submit}
                 onClick={busy ? stop : review}
-                disabled={changed[0] || (!anchor.current && !!error)}
+                disabled={context.waiting || changed[0] || (!anchor.current && !!error)}
               >
                 {busy ? 'Stop' : 'Request review'}
               </button>

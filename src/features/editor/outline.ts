@@ -80,9 +80,9 @@ function sectionsIn(doc: Text) {
   return sections;
 }
 
-export function sourceLocation(state: EditorState): SourceLocation {
-  const sections = sectionsIn(state.doc);
-  const line = state.doc.lineAt(state.selection.main.head).number;
+export function locationAt(doc: Text, position: number): SourceLocation {
+  const sections = sectionsIn(doc);
+  const line = doc.lineAt(position).number;
   let low = 0;
   let high = sections.length;
   while (low < high) {
@@ -91,4 +91,8 @@ export function sourceLocation(state: EditorState): SourceLocation {
     else high = middle;
   }
   return { line, section: sections[low - 1] };
+}
+
+export function sourceLocation(state: EditorState): SourceLocation {
+  return locationAt(state.doc, state.selection.main.head);
 }

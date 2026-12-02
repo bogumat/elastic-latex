@@ -22,13 +22,22 @@ pub async fn request(
     model: String,
     focus: Focus,
     source: String,
+    context: Option<&super::context::ModelContext>,
 ) -> Result<Vec<ReviewNote>> {
     let instruction = match focus {
         Focus::Clarity => "Identify ambiguous wording or references that make this passage hard to follow.",
         Focus::Argument => "Identify missing logical steps or claims whose scope exceeds the support given in this passage.",
         Focus::Latex => "Identify likely LaTeX source or typesetting problems visible in this passage.",
     };
-    let answer = generate(connection, &model, SYSTEM, instruction, Some(&source)).await?;
+    let answer = generate(
+        connection,
+        &model,
+        SYSTEM,
+        instruction,
+        Some(&source),
+        context,
+    )
+    .await?;
     parse_notes(&source, &answer)
 }
 

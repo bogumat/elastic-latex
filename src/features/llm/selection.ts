@@ -4,6 +4,7 @@ import type { Document, Documents } from '../editor/documents';
 
 export interface EditTarget {
   file: Document;
+  doc: Text;
   path: string;
   revision: number;
   from: number;
@@ -13,6 +14,7 @@ export interface EditTarget {
 export function capture(file: Document, from: number, to: number): EditTarget {
   return {
     file,
+    doc: file.state.doc,
     path: file.path,
     revision: file.revision,
     from,

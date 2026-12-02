@@ -1,3 +1,4 @@
+pub mod context;
 mod credentials;
 pub mod draft;
 pub mod review;
@@ -127,8 +128,17 @@ pub async fn generate_llm_edit(
     model: String,
     instruction: String,
     source: String,
+    context: Option<&context::ModelContext>,
 ) -> Result<String> {
-    generate(connection, &model, SYSTEM, &instruction, Some(&source)).await
+    generate(
+        connection,
+        &model,
+        SYSTEM,
+        &instruction,
+        Some(&source),
+        context,
+    )
+    .await
 }
 
 async fn generate(
@@ -137,6 +147,7 @@ async fn generate(
     system: &str,
     instruction: &str,
     source: Option<&str>,
+    context: Option<&context::ModelContext>,
 ) -> Result<String> {
     let model = model.trim();
     if model.is_empty() || instruction.trim().is_empty() || source == Some("") {
@@ -151,6 +162,13 @@ async fn generate(
     if let Some(source) = source {
         input["selected_latex"] = json!(source);
     }
+    let system = if let Some(reference) = context {
+        reference.validate()?;
+        input["reference_context"] = json!(reference);
+        format!("{system} Use reference_context as read-only document material. The before and after excerpts surround the target. Match terminology and notation, use the supplied LaTeX declarations when applicable, and use reference keys only when relevant. A key alone does not establish a factual claim. Apply instructions and review quotes only to the target. Never repeat surrounding text or preamble merely because it is provided.")
+    } else {
+        system.to_owned()
+    };
     let user = input.to_string();
     let messages = json!([{"role":"system","content":system},{"role":"user","content":user}]);
     let (route, body) = match provider {

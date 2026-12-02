@@ -420,3 +420,97 @@ test('insertion follows other edits and refuses a changed insertion point', asyn
   await expect(draft.getByRole('alert')).toContainText('insertion point changed');
   await expect(line).toHaveText('Hello ElasticThe trial tested 23 samples.mine');
 });
+
+test('local drafting previews the same source context that reaches the model', async ({ page }) => {
+  await setup(page, '?llmcontext');
+  await enable(page);
+  const line = page.locator('.cm-line').filter({ hasText: 'Hello Elastic' });
+  await line.click();
+  await page.keyboard.press('Meta+ArrowLeft');
+  await page.keyboard.press('Shift+Meta+ArrowRight');
+  await page.getByRole('button', { name: 'Write LaTeX', exact: true }).click();
+  const draft = page.getByRole('region', { name: 'Write LaTeX' });
+  await draft.locator('summary').click();
+  await expect(draft.getByRole('checkbox', { name: 'Nearby text' })).toBeChecked();
+  await expect(draft.getByRole('checkbox', { name: 'LaTeX setup' })).toBeChecked();
+  await expect(draft.getByRole('checkbox', { name: 'Reference keys' })).not.toBeChecked();
+  await draft.getByRole('checkbox', { name: 'Reference keys' }).check();
+  await expect(draft.locator('details')).toContainText('Rao2024');
+  expect(await modelCalls(page, 'generate_llm_edit')).toEqual([]);
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(draft.getByRole('button', { name: 'Replace selection' })).toBeVisible();
+  const [first] = (await modelCalls(page, 'generate_llm_edit')) as {
+    source: string;
+    context: Record<string, string>;
+  }[];
+  expect(first.source).toBe('Hello Elastic');
+  expect(first.context).toMatchObject({
+    section: 'Results',
+    setup: expect.stringContaining('\\newcommand{\\papervec}'),
+    labels: 'fig:detector',
+    citationKeys: 'Rao2024',
+  });
+  for (const text of Object.values(first.context))
+    expect(await draft.locator('details pre').allTextContents()).toContain(text);
+  expect(Object.values(first.context).join('')).not.toMatch(/Hello Elastic|Unsent/);
+  await draft.getByRole('checkbox', { name: 'Nearby text' }).uncheck();
+  await draft.getByRole('checkbox', { name: 'Reference keys' }).uncheck();
+  await expect(draft.getByRole('button', { name: 'Replace selection' })).toHaveCount(0);
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await draft.getByRole('button', { name: 'Previous proposal' }).click();
+  expect((await modelCalls(page, 'generate_llm_edit'))[1]).toMatchObject({
+    context: { setup: first.context.setup },
+  });
+  await expect(draft.getByRole('checkbox', { name: 'Reference keys' })).toBeChecked();
+});
+
+test('switching to a cloud provider clears local context choices until selected explicitly', async ({
+  page,
+}) => {
+  await setup(page, '?llmcontext');
+  await enable(page);
+  await page.locator('.cm-line').filter({ hasText: 'Hello Elastic' }).click();
+  await page.getByRole('button', { name: 'Write LaTeX', exact: true }).click();
+  const draft = page.getByRole('region', { name: 'Write LaTeX' });
+  await draft.locator('summary').click();
+  await draft.getByRole('checkbox', { name: 'Reference keys' }).check();
+  await draft.getByRole('textbox').fill('Draft the next sentence.');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'LLM Editing', exact: true }).click();
+  await page.getByLabel('Provider', { exact: true }).selectOption('openai');
+  await page.getByLabel('Model name').fill('fixture-cloud');
+  await page.getByRole('button', { name: 'Close Settings' }).click();
+  for (const name of ['Nearby text', 'LaTeX setup', 'Reference keys'])
+    await expect(draft.getByRole('checkbox', { name })).not.toBeChecked();
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(draft.getByRole('button', { name: /Insert/ })).toBeVisible();
+  expect((await modelCalls(page, 'generate_llm_edit'))[0]).not.toHaveProperty('context');
+  await draft.getByRole('checkbox', { name: 'Reference keys' }).check();
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(draft.getByRole('button', { name: 'Previous proposal' })).toBeVisible();
+  expect((await modelCalls(page, 'generate_llm_edit'))[1]).toMatchObject({
+    source: '',
+    context: { labels: 'fig:detector', citationKeys: 'Rao2024' },
+  });
+});
+
+test('review adds references on request while its quotes still target the selection', async ({
+  page,
+}) => {
+  await setup(page, '?llmcontext');
+  await enable(page);
+  await page.locator('.cm-line').filter({ hasText: 'Hello Elastic' }).click();
+  await page.getByRole('button', { name: 'Review passage', exact: true }).click();
+  const review = page.getByRole('region', { name: 'Passage review' });
+  await review.locator('summary').click();
+  await expect(review.getByRole('checkbox', { name: 'Nearby text' })).not.toBeChecked();
+  await review.getByRole('checkbox', { name: 'Reference keys' }).check();
+  await review.getByRole('button', { name: 'Request review' }).click();
+  await expect(review.getByRole('listitem')).toHaveCount(2);
+  const [request] = (await modelCalls(page, 'review_llm_passage')) as {
+    source: string;
+    context: Record<string, string>;
+  }[];
+  expect(request.source).toBe('Hello Elastic');
+  expect(request.context).toEqual({ labels: 'fig:detector', citationKeys: 'Rao2024' });
+});
