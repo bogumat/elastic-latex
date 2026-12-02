@@ -48,14 +48,21 @@ export class Documents {
   private editRevision = 0;
   private previewSequence = 0;
   private settings = loadSettings();
-  private editor?: { file: Document; dispatch: (spec: TransactionSpec) => void };
+  private editor?: {
+    file: Document;
+    dispatch: (spec: TransactionSpec) => void;
+    focus?: () => void;
+  };
   private pastes = new Map<Promise<void>, { file: Document; from: number; to: number }>();
-  bindEditor(file: Document, dispatch: (spec: TransactionSpec) => void) {
-    const editor = { file, dispatch };
+  bindEditor(file: Document, dispatch: (spec: TransactionSpec) => void, focus?: () => void) {
+    const editor = { file, dispatch, focus };
     this.editor = editor;
     return () => {
       if (this.editor === editor) this.editor = undefined;
     };
+  }
+  focus(file: Document) {
+    if (this.editor?.file === file) this.editor.focus?.();
   }
   edit(file: Document, spec: TransactionSpec) {
     if (this.disposed) return;

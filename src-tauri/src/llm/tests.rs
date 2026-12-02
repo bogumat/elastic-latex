@@ -39,14 +39,14 @@ fn reads_complete_provider_responses_and_preserves_latex_whitespace() {
         (Provider::Anthropic, claude),
         (Provider::Openai, openai),
     ] {
-        assert_eq!(replacement(provider, &result).unwrap(), source);
+        assert_eq!(response_text(provider, &result).unwrap(), source);
     }
-    assert!(replacement(
+    assert!(response_text(
         Provider::Ollama,
         &json!({"done":true,"done_reason":"length","message":{"content":"partial"}})
     )
     .is_err());
-    assert!(replacement(Provider::Compatible, &json!({"choices":[]})).is_err());
+    assert!(response_text(Provider::Compatible, &json!({"choices":[]})).is_err());
 }
 
 #[tokio::test]
@@ -74,4 +74,24 @@ async fn generate_with_installed_ollama_model() {
     .await
     .unwrap();
     assert!(!result.trim().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires a separately running Ollama and ELASTIC_TEST_MODEL"]
+async fn review_with_installed_ollama_model() {
+    let Ok(model) = std::env::var("ELASTIC_TEST_MODEL") else {
+        return;
+    };
+    let connection = Connection {
+        provider: Provider::Ollama,
+        endpoint: std::env::var("ELASTIC_TEST_OLLAMA_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:11434".into()),
+    };
+    let notes = review::request(connection, model, review::Focus::Clarity,
+        "The committee sent the report to the board after it revised its conclusions. It said this was better than before for various reasons.".into())
+        .await.unwrap();
+    assert!(
+        !notes.is_empty(),
+        "Expected an anchored comment about the deliberately ambiguous passage."
+    );
 }

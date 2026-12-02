@@ -55,6 +55,7 @@ pub fn run() {
             commands::git::cancel_git,
             commands::git::github_account,
             commands::llm::generate_llm_edit,
+            commands::llm::review_llm_passage,
             commands::llm::cancel_llm_edit,
             commands::llm::save_llm_key,
             commands::llm::list_ollama_models,

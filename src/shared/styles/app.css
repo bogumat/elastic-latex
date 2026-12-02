@@ -1442,3 +1442,75 @@ textarea:focus-visible {
 .llm-key-actions {
   grid-column: 1 / -1;
 }
+
+.passage-review {
+  background: var(--surface);
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding: 10px 14px;
+  max-height: 42%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.passage-review header,
+.review-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.passage-review header small {
+  color: var(--secondary);
+}
+.passage-review header button {
+  margin-left: auto;
+}
+.passage-review summary {
+  cursor: pointer;
+  color: var(--secondary);
+}
+.passage-review details {
+  margin: 5px 0 9px;
+}
+.passage-review pre {
+  white-space: pre-wrap;
+  max-height: 10em;
+  overflow: auto;
+}
+.passage-review ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.passage-review li {
+  border-top: 1px solid var(--border);
+  margin-top: 7px;
+  padding-top: 7px;
+}
+.passage-review p {
+  margin: 4px 0;
+}
+.passage-review [role='alert'] {
+  color: var(--error);
+}
+.passage-review .review-quote {
+  text-align: left;
+  color: var(--accent);
+  padding: 0;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.passage-review .review-quote:hover {
+  text-decoration: underline;
+}
+.review-actions button {
+  font-size: 12px;
+}
+.llm-review-target {
+  text-decoration: underline dotted var(--accent);
+  text-underline-offset: 3px;
+}

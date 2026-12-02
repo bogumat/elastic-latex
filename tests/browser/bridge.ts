@@ -66,6 +66,19 @@ mockIPC(
     switch (command) {
       case 'list_ollama_models':
         return ['test-local:latest'];
+      case 'review_llm_passage': {
+        const { source, focus } = args as { source: string; focus: string };
+        if (
+          new URLSearchParams(location.search).has('slowreview') &&
+          calls.filter((c) => c.command === command).length === 1
+        )
+          await new Promise<void>((resolve) => Object.assign(window, { finishReview: resolve }));
+        if (focus === 'latex') return [];
+        return [
+          { quote: 'Hello', comment: 'Address the intended reader.' },
+          { quote: 'Elastic', comment: 'Explain the name on first use.' },
+        ].filter((n) => source.includes(n.quote));
+      }
       case 'generate_llm_edit': {
         const first = calls.filter((call) => call.command === command).length === 1;
         if (first && new URLSearchParams(location.search).has('slowllm'))

@@ -1,5 +1,7 @@
 use crate::app_state::AppState;
+use crate::llm::review::{Focus, ReviewNote};
 use crate::llm::{self, Connection};
+use std::future::Future;
 
 #[tauri::command]
 pub async fn save_llm_key(connection: Connection, key: Option<String>) -> Result<(), String> {
@@ -21,18 +23,39 @@ pub async fn generate_llm_edit(
     source: String,
 ) -> Result<String, String> {
     let generate = llm::generate_llm_edit(connection, model, instruction, source);
+    cancellable(&state, request_id, generate).await
+}
+
+#[tauri::command]
+pub async fn review_llm_passage(
+    state: tauri::State<'_, AppState>,
+    request_id: String,
+    connection: Connection,
+    model: String,
+    focus: Focus,
+    source: String,
+) -> Result<Vec<ReviewNote>, String> {
+    let generate = llm::review::request(connection, model, focus, source);
+    cancellable(&state, Some(request_id), generate).await
+}
+
+async fn cancellable<T>(
+    state: &AppState,
+    request_id: Option<String>,
+    generate: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
     let Some(id) = request_id else {
         return generate.await;
     };
     let (stop, cancelled) = tokio::sync::oneshot::channel();
-    // Only one inline request is active per workspace. Replacing the sender
+    // Only one model request is active per workspace. Replacing the sender
     // also wakes and drops the previous HTTP future.
     *state.llm_cancel.lock().unwrap() = Some((id.clone(), stop));
     let result = tokio::select! {
-        _ = cancelled => Err("Edit request stopped.".into()),
+        _ = cancelled => Err("Model request stopped.".into()),
         result = generate => result,
     };
-    clear_request(&state, &id);
+    clear_request(state, &id);
     result
 }
 

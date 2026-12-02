@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Documents } from '../editor/documents';
-import { applyReplacement, capture, matchPdfText } from './selection';
+import { applyReplacement, capture, fitsModelPassage, matchPdfText } from './selection';
 import { llmSettings } from './preferences';
 
 function fixture() {
@@ -18,6 +18,12 @@ function fixture() {
   });
   return { docs, file };
 }
+
+it('bounds review previews by UTF-8 bytes before mounting them', () => {
+  const limit = '😀'.repeat(32 * 1024);
+  expect(fitsModelPassage(limit)).toBe(true);
+  expect(fitsModelPassage(limit + 'a')).toBe(false);
+});
 
 it('requires a unique literal PDF match on the mapped line', () => {
   const { file } = fixture();

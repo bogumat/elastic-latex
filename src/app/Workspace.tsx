@@ -27,9 +27,15 @@ import { SaveIndicator } from '../features/editor/SaveIndicator';
 import { Divider } from '../shared/Divider';
 import { pasteImage } from '../features/editor/paste/images';
 import { SelectionMenu, type EditMenu } from '../features/llm/SelectionMenu';
-import { matchPdfText, type EditTarget } from '../features/llm/selection';
+import {
+  fitsModelPassage,
+  matchPdfText,
+  sourceTarget,
+  type EditTarget,
+} from '../features/llm/selection';
 
 const InlineEdit = lazy(() => import('../features/llm/InlineEdit'));
+const PassageReview = lazy(() => import('../features/llm/PassageReview'));
 const DiskReview = lazy(() => import('../features/editor/DiskReview'));
 const Preview = lazy(() => import('../features/preview/Preview'));
 const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
@@ -92,11 +98,30 @@ export default function Workspace({
   const [editMenu, setEditMenu] = useState<EditMenu>();
   const [pdfDestination, setPdfDestination] = useState<PdfDestination>();
   const [editTarget, setEditTarget] = useState<
-    EditTarget & { id: number; returnToPage?: number }
+    EditTarget & { id: number; returnToPage?: number; instruction?: string }
   >();
+  const [passage, setPassage] = useState<EditTarget & { id: number }>();
+  const openReview = useCallback(
+    (target: EditTarget) => {
+      if (!fitsModelPassage(target.source)) {
+        onError('Select a smaller passage to review (up to 128 KiB).');
+        return;
+      }
+      setEditTarget(undefined);
+      setPassage((previous) => ({ ...target, id: (previous?.id ?? 0) + 1 }));
+    },
+    [onError],
+  );
   const openEdit = useCallback(
-    (target: EditTarget, returnToPage?: number) =>
-      setEditTarget((previous) => ({ ...target, returnToPage, id: (previous?.id ?? 0) + 1 })),
+    (target: EditTarget, returnToPage?: number, instruction?: string) => {
+      if (!instruction) setPassage(undefined);
+      setEditTarget((previous) => ({
+        ...target,
+        returnToPage,
+        instruction,
+        id: (previous?.id ?? 0) + 1,
+      }));
+    },
     [],
   );
   const closeMenu = useCallback(() => setEditMenu(undefined), []);
@@ -165,6 +190,9 @@ export default function Workspace({
     [api, documents, root],
   );
   const file = files.find((file) => file.path === active) ?? files[0];
+  useEffect(() => {
+    if (!canRequestEdit || mode === 'pdf' || passage?.file !== file) setPassage(undefined);
+  }, [canRequestEdit, mode, passage, file]);
   const saveAll = useCallback(async () => {
     const { active, reloadRequired } = operations.snapshot();
     if (reloadRequired)
@@ -444,6 +472,18 @@ export default function Workspace({
                 Show in PDF
               </button>
             )}
+            {canRequestEdit && file && mode !== 'pdf' && (
+              <button
+                title="Review the source selection or current line (⌥⌘K)"
+                onClick={() => {
+                  const target = sourceTarget(file);
+                  if (target) openReview(target);
+                  else onError('Select a passage or place the cursor on a nonempty source line.');
+                }}
+              >
+                Review passage
+              </button>
+            )}
             <div className="view-switch" aria-label="Workspace view">
               {(['source', 'split', 'pdf'] as const).map((view) => (
                 <button
@@ -481,6 +521,7 @@ export default function Workspace({
                   readOnly={gitBusy === 'pull' || fileBusy || reloadFailed}
                   onEditMenu={canRequestEdit ? setEditMenu : undefined}
                   onEdit={openEdit}
+                  onReview={openReview}
                   onPasteImage={importImage}
                   onError={onError}
                   onLocation={updateLocation}
@@ -490,6 +531,27 @@ export default function Workspace({
                   <h2>Your project is open.</h2>
                   <p>Select a source file to begin.</p>
                 </div>
+              )}
+              {canRequestEdit && passage && passage.file === file && mode !== 'pdf' && (
+                <Suspense fallback={null}>
+                  <PassageReview
+                    key={JSON.stringify([
+                      passage.id,
+                      settings.llm.provider,
+                      settings.llm.profiles[settings.llm.provider],
+                    ])}
+                    documents={documents}
+                    target={passage}
+                    settings={settings.llm}
+                    onSettings={() => onSettings('LLM Editing')}
+                    onRevise={(quote, instruction) => openEdit(quote, undefined, instruction)}
+                    onClose={() => {
+                      setPassage(undefined);
+                      setLine(undefined);
+                      setNavigation((value) => value + 1);
+                    }}
+                  />
+                </Suspense>
               )}
             </section>
             <Divider />
@@ -571,6 +633,7 @@ export default function Workspace({
               key={editTarget.id}
               documents={documents}
               target={editTarget}
+              initialInstruction={editTarget.instruction}
               onSettings={() => onSettings('LLM Editing')}
               onError={onError}
               settings={settings.llm}

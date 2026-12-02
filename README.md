@@ -77,7 +77,7 @@ The Settings catalog is data-driven (`src/features/settings/catalog.ts`), with v
 | Files & Saving | Autosave, autosave delay (0.25–3 seconds), preview tabs |
 | Workspace | Automatic active-file reveal, default project layout |
 | PDF Viewer | Independent PDF theme, default zoom |
-| LLM Editing | Enable selection edits, choose a provider and model, manage API keys |
+| LLM Editing | Enable passage reviews and selection edits, choose a provider and model, manage API keys |
 
 PDF dark mode changes the viewer background, controls and rendered page colors. It inverts page colors, including embedded images, using a display filter. It does not change the PDF file or exported colors, reload the PDF, or reset scrolling. Use PDF Light mode when inspecting original image/chart colors. Default zoom changes apply to the current preview; default workspace layout is used the next time a project opens. Autosave retains the five-second ceiling during continuous typing. Disabling preview tabs pins existing preview tabs.
 
@@ -95,6 +95,14 @@ Select a passage in the source or PDF and press **⌘K** (Ctrl+K on other keyboa
 Review the diff and press **Return** to apply it as one undoable edit. Edit the instruction or choose **Try again** for another proposal. The arrows revisit earlier proposals for this passage. **Esc** stops a pending request and keeps the instruction. While reviewing or composing, **Esc** closes the prompt and returns focus to the editor.
 
 PDF selections use SyncTeX to find the source file and line. When the preview is stale or the highlighted text has no unique literal match on that line, Elastic opens the source so you can select the exact LaTeX to edit.
+
+### Review a passage
+
+In the source editor, select a passage or place the cursor on a nonempty line. Choose **Review passage** in the toolbar or selection menu, or press **⌥⌘K** (Ctrl+Alt+K). Inspect the source and model, choose **Clarity**, **Argument** or **LaTeX**, then select **Request review**. The model receives the focus instruction and that passage.
+
+Each comment quotes the words it refers to. Click the quote to select it for manual editing, **Dismiss** it, or choose **Revise…** to open ⌘K with the comment as an editable instruction. **Generate** requests a replacement for that quote. Other comments follow edits elsewhere in the file. **Stop** cancels a pending review. Closing the panel discards its comments.
+
+The [editor interaction research](LLM_INTERACTIONS.md) ranks seven designs and explains the choice of passage review.
 
 ## Prototype limits
 
@@ -141,6 +149,12 @@ ELASTIC_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' np
 ```
 
 The browser tests use an explicit test-only IPC bridge for compile/Git results, plus the actual bundled PDF engine/worker. Rust integration tests exercise real latexmk and real Git against temporary local bare repositories. Fork tests use a fake GitHub CLI; they never create a real fork or push to GitHub. Tests cover malformed URLs, destination collisions, filenames/renames, commit/push/pull, divergence, cancellation, recent-folder history, and buffer reconciliation. A native packaged-app smoke test has also verified project opening, multi-file compilation, and PDF display.
+
+To exercise both model interactions with synthetic passages, start Ollama locally and substitute an installed model tag in this command.
+
+```sh
+ELASTIC_TEST_MODEL='your-model:tag' cargo test --manifest-path src-tauri/Cargo.toml with_installed_ollama_model -- --ignored
+```
 
 For bounded editor transaction samples, load the browser sample with `?perf=1` and call `window.elasticPerformance()` in developer tools. These timings measure synchronous JavaScript work, not input-to-visible-character latency. Release acceptance requires the native measurements described in [the baseline record](tests/performance/BASELINE.md).
 

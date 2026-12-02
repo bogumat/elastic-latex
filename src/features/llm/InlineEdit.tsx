@@ -7,6 +7,8 @@ import { applyReplacement, type EditTarget } from './selection';
 import { providers, type LlmSettings } from './preferences';
 import { attachEdit } from './inline-anchor';
 
+import { useModelRequest } from './useModelRequest';
+
 const suggestions = [
   ['Proofread', 'Correct spelling, grammar and punctuation. Preserve the meaning and LaTeX.'],
   ['Tighten', 'Make the prose more concise while preserving its meaning and LaTeX.'],
@@ -17,6 +19,7 @@ export default function InlineEdit({
   documents,
   target,
   settings,
+  initialInstruction = '',
   onClose,
   onError,
   onSettings,
@@ -24,6 +27,7 @@ export default function InlineEdit({
   documents: Documents;
   target: EditTarget;
   settings: LlmSettings;
+  initialInstruction?: string;
   onClose: () => void;
   onError: (message: string) => void;
   onSettings: () => void;
@@ -31,23 +35,22 @@ export default function InlineEdit({
   const [host] = useState(() => document.createElement('div'));
   const anchor = useRef<ReturnType<typeof attachEdit>>(undefined);
   const input = useRef<HTMLTextAreaElement>(null);
-  const pending = useRef<string>(undefined);
-  const [instruction, setInstruction] = useState('');
+  const request = useModelRequest();
+  const { busy, stop: stopRequest } = request;
+  const [instruction, setInstruction] = useState(initialInstruction);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [index, setIndex] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const { provider, profiles } = settings;
   const { model, endpoint } = profiles[provider];
   const proposal = proposals[index];
   const reviewing = !!proposal && proposal.instruction === instruction;
   useLayoutEffect(() => {
-    cancelPending();
-    setBusy(false);
+    stopRequest();
     setProposals([]);
     setIndex(0);
     setError('');
-  }, [provider, model, endpoint]);
+  }, [provider, model, endpoint, stopRequest]);
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -68,7 +71,6 @@ export default function InlineEdit({
       cancelAnimationFrame(frame);
       anchor.current?.detach();
       anchor.current = undefined;
-      cancelPending();
     };
   }, [documents, target, host, onError]);
   useEffect(() => {
@@ -76,45 +78,31 @@ export default function InlineEdit({
       host.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [host, proposal, error]);
 
-  function cancelPending() {
-    const requestId = pending.current;
-    pending.current = undefined;
-    if (requestId) void invoke('cancel_llm_edit', { requestId }).catch(() => {});
-  }
   function stop() {
-    cancelPending();
-    setBusy(false);
+    stopRequest();
     input.current?.focus();
   }
-  async function generate(prompt: string) {
-    if (pending.current || !model.trim() || !prompt.trim() || !anchor.current) return;
-    const requestId = crypto.randomUUID();
-    pending.current = requestId;
+  function generate(prompt: string) {
+    if (busy || !model.trim() || !prompt.trim() || !anchor.current) return;
     setInstruction(prompt);
     setError('');
     input.current?.focus({ preventScroll: true });
-    try {
-      const selected = anchor.current.current();
-      setBusy(true);
-      const text = await invoke<string>('generate_llm_edit', {
-        connection: { provider, endpoint },
-        model,
-        instruction: prompt,
-        source: selected.source,
-        requestId,
-      });
-      if (pending.current !== requestId) return;
-      anchor.current.current();
-      setProposals([...proposals, { instruction: prompt, text }]);
-      setIndex(proposals.length);
-    } catch (reason) {
-      if (pending.current === requestId) setError(String(reason));
-    } finally {
-      if (pending.current === requestId) {
-        pending.current = undefined;
-        setBusy(false);
-      }
-    }
+    void request.run(
+      (requestId) =>
+        invoke<string>('generate_llm_edit', {
+          connection: { provider, endpoint },
+          model,
+          instruction: prompt,
+          source: anchor.current!.current().source,
+          requestId,
+        }),
+      (text) => {
+        anchor.current!.current();
+        setProposals([...proposals, { instruction: prompt, text }]);
+        setIndex(proposals.length);
+      },
+      setError,
+    );
   }
   function apply() {
     if (!proposal || !anchor.current || busy) return;

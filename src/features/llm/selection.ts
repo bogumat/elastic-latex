@@ -21,6 +21,19 @@ export function capture(file: Document, from: number, to: number): EditTarget {
   };
 }
 
+export function sourceTarget(file: Document) {
+  const { main, ranges } = file.state.selection;
+  if (ranges.length !== 1) return;
+  const range = main.empty ? file.state.doc.lineAt(main.head) : main;
+  if (range.from === range.to) return;
+  return capture(file, range.from, range.to);
+}
+
+export function fitsModelPassage(source: string) {
+  const byteLimit = 128 * 1024;
+  return source.length <= byteLimit && new TextEncoder().encode(source).length <= byteLimit;
+}
+
 // SyncTeX identifies a line, so only accept a unique literal match on that line.
 // Wrapped, expanded and cross-line passages can be refined in the source editor.
 export function matchPdfText(file: Document, number: number, text: string) {

@@ -1,4 +1,5 @@
 mod credentials;
+pub mod review;
 #[cfg(test)]
 mod tests;
 
@@ -126,6 +127,16 @@ pub async fn generate_llm_edit(
     instruction: String,
     source: String,
 ) -> Result<String> {
+    generate(connection, &model, SYSTEM, &instruction, &source).await
+}
+
+async fn generate(
+    connection: Connection,
+    model: &str,
+    system: &str,
+    instruction: &str,
+    source: &str,
+) -> Result<String> {
     let model = model.trim();
     if model.is_empty() || instruction.trim().is_empty() || source.is_empty() {
         return Err("Choose a model, select source text and enter an instruction.".into());
@@ -136,7 +147,7 @@ pub async fn generate_llm_edit(
     let base = connection.base()?;
     let provider = connection.provider;
     let user = json!({"instruction": instruction, "selected_latex": source}).to_string();
-    let messages = json!([{"role":"system","content":SYSTEM},{"role":"user","content":user}]);
+    let messages = json!([{"role":"system","content":system},{"role":"user","content":user}]);
     let (route, body) = match provider {
         Provider::Ollama => (
             "api/chat",
@@ -144,7 +155,7 @@ pub async fn generate_llm_edit(
         ),
         Provider::Anthropic => (
             "messages",
-            json!({"model":model,"max_tokens":8192,"system":SYSTEM,"messages":[{"role":"user","content":user}]}),
+            json!({"model":model,"max_tokens":8192,"system":system,"messages":[{"role":"user","content":user}]}),
         ),
         _ => (
             "chat/completions",
@@ -170,10 +181,10 @@ pub async fn generate_llm_edit(
             _ => return Err("Save an API key for this provider in Settings.".into()),
         }
     }
-    replacement(provider, &response_json(request).await?)
+    response_text(provider, &response_json(request).await?)
 }
 
-fn replacement(provider: Provider, result: &Value) -> Result<String> {
+fn response_text(provider: Provider, result: &Value) -> Result<String> {
     let (complete, text) = match provider {
         Provider::Ollama => (
             result["done"] == true && result["done_reason"] != "length",
@@ -198,9 +209,9 @@ fn replacement(provider: Provider, result: &Value) -> Result<String> {
     };
     if !complete {
         return Err(
-            "The model did not finish the edit. Try again with a shorter selection.".into(),
+            "The model did not finish its response. Try again with a shorter selection.".into(),
         );
     }
     text.filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| "The model returned no replacement source.".into())
+        .ok_or_else(|| "The model returned an empty response.".into())
 }

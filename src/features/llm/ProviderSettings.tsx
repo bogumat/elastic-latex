@@ -22,8 +22,8 @@ export function ProviderSettings({
         onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
       />
       <p>
-        Press ⌘K or right-click a selection in the source or PDF. At a source cursor, ⌘K edits the
-        current line.
+        Press ⌘K to edit a selection in source or PDF. In source, ⌥⌘K opens passage review. Both
+        shortcuts use the current source line when the selection is empty.
       </p>
       {value.enabled && (
         <>
