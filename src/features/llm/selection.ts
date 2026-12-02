@@ -21,12 +21,13 @@ export function capture(file: Document, from: number, to: number): EditTarget {
   };
 }
 
-export function sourceTarget(file: Document) {
+export function sourceTarget(file: Document, action: 'edit' | 'write' | 'review' = 'review') {
   const { main, ranges } = file.state.selection;
   if (ranges.length !== 1) return;
-  const range = main.empty ? file.state.doc.lineAt(main.head) : main;
-  if (range.from === range.to) return;
-  return capture(file, range.from, range.to);
+  if (!main.empty || action === 'write') return capture(file, main.from, main.to);
+  const line = file.state.doc.lineAt(main.head);
+  if (action === 'edit' && !line.text.trim()) return capture(file, main.head, main.head);
+  if (line.text.trim()) return capture(file, line.from, line.to);
 }
 
 export function fitsModelPassage(source: string) {
@@ -54,8 +55,10 @@ export function verifyTarget(documents: Documents, target: EditTarget) {
 }
 export function applyReplacement(documents: Documents, target: EditTarget, replacement: string) {
   verifyTarget(documents, target);
+  const insert = Text.of(replacement.split(/\r\n?|\n/));
   documents.edit(target.file, {
-    changes: { from: target.from, to: target.to, insert: Text.of(replacement.split(/\r\n?|\n/)) },
+    changes: { from: target.from, to: target.to, insert },
+    selection: target.from === target.to ? { anchor: target.from + insert.length } : undefined,
     annotations: isolateHistory.of('full'),
     userEvent: 'input.llm',
   });

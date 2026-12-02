@@ -5,6 +5,15 @@ import { capture, verifyTarget, type EditTarget } from './selection';
 
 const editSlot = new Compartment();
 const reviewSlot = new Compartment();
+class InsertionPoint extends WidgetType {
+  toDOM() {
+    const marker = document.createElement('span');
+    marker.className = 'llm-insertion-point';
+    marker.setAttribute('aria-hidden', 'true');
+    return marker;
+  }
+}
+const insertionPoint = Decoration.widget({ widget: new InsertionPoint(), side: 1 });
 class EditWidget extends WidgetType {
   private observer?: ResizeObserver;
   constructor(private host: HTMLElement) {
@@ -30,7 +39,12 @@ interface Anchor {
 function mapAnchor(range: Anchor, changes: ChangeDesc): Anchor {
   let changed = range.changed;
   changes.iterChangedRanges((from, to) => {
-    if (from < range.to && to > range.from) changed = true;
+    if (
+      range.from === range.to
+        ? from <= range.from && to >= range.to
+        : from < range.to && to > range.from
+    )
+      changed = true;
   });
   const from = changes.mapPos(range.from, 1);
   return { from, to: Math.max(from, changes.mapPos(range.to, -1)), changed };
@@ -66,7 +80,8 @@ function attachRanges(
           .filter((a) => !a.changed && a.from < a.to)
           .map((a) => Decoration.mark({ class: className }).range(a.from, a.to));
         if (widget) {
-          const { from, to } = anchors[0];
+          const { from, to, changed } = anchors[0];
+          if (!changed && from === to) marks.push(insertionPoint.range(from));
           const after = state.doc.lineAt(Math.max(from, to - 1)).to;
           marks.push(Decoration.widget({ widget, block: true, side: 1 }).range(after));
         }
@@ -97,7 +112,11 @@ function attachRanges(
     current(index = 0) {
       const range = file.state.field(field, false)?.[index];
       if (!range || range.changed || documents.files.get(target.path) !== file)
-        throw new Error('This passage changed. Select it again to request a fresh review or edit.');
+        throw new Error(
+          target.from === target.to
+            ? 'The insertion point changed. Place the cursor and open Write LaTeX again.'
+            : 'This passage changed. Select it again to request a fresh review or edit.',
+        );
       return capture(file, range.from, range.to);
     },
     dismiss(index: number) {

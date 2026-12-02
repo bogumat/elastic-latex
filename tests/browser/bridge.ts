@@ -83,6 +83,11 @@ mockIPC(
         const first = calls.filter((call) => call.command === command).length === 1;
         if (first && new URLSearchParams(location.search).has('slowllm'))
           await new Promise<void>((resolve) => Object.assign(window, { finishSlowEdit: resolve }));
+        const { format } = args as { format?: string };
+        if (format === 'table')
+          return '\\begin{tabular}{lr}\nSample & Count \\\\\nA & 17 \\\\\nB & 23\n\\end{tabular}';
+        if (format === 'equation') return '\\[x^2\\]';
+        if (format) return 'The trial tested 23 samples.';
         return first ? 'Edited passage' : 'Second draft';
       }
       case 'cancel_llm_edit':

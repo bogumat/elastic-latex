@@ -1,4 +1,5 @@
 mod credentials;
+pub mod draft;
 pub mod review;
 #[cfg(test)]
 mod tests;
@@ -127,7 +128,7 @@ pub async fn generate_llm_edit(
     instruction: String,
     source: String,
 ) -> Result<String> {
-    generate(connection, &model, SYSTEM, &instruction, &source).await
+    generate(connection, &model, SYSTEM, &instruction, Some(&source)).await
 }
 
 async fn generate(
@@ -135,18 +136,22 @@ async fn generate(
     model: &str,
     system: &str,
     instruction: &str,
-    source: &str,
+    source: Option<&str>,
 ) -> Result<String> {
     let model = model.trim();
-    if model.is_empty() || instruction.trim().is_empty() || source.is_empty() {
-        return Err("Choose a model, select source text and enter an instruction.".into());
+    if model.is_empty() || instruction.trim().is_empty() || source == Some("") {
+        return Err("Choose a model and provide text or an instruction for this request.".into());
     }
-    if source.len() > 128 * 1024 || instruction.len() > 16 * 1024 {
+    if source.is_some_and(|text| text.len() > 128 * 1024) || instruction.len() > 16 * 1024 {
         return Err("Select a smaller passage or shorten the instruction.".into());
     }
     let base = connection.base()?;
     let provider = connection.provider;
-    let user = json!({"instruction": instruction, "selected_latex": source}).to_string();
+    let mut input = json!({"instruction": instruction});
+    if let Some(source) = source {
+        input["selected_latex"] = json!(source);
+    }
+    let user = input.to_string();
     let messages = json!([{"role":"system","content":system},{"role":"user","content":user}]);
     let (route, body) = match provider {
         Provider::Ollama => (

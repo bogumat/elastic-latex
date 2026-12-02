@@ -25,7 +25,8 @@ export const settingsCatalog: SettingDefinition[] = [
     key: 'llm',
     category: 'LLM Editing',
     label: 'Enable LLM editing',
-    description: 'Edit with LLM, Ollama, Anthropic, OpenAI, provider, API key and model settings.',
+    description:
+      'Write LaTeX, generate prose and tables, review passages, and configure Ollama, Anthropic, OpenAI, API keys and models.',
   },
   {
     key: 'theme',

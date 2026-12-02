@@ -1514,3 +1514,23 @@ textarea:focus-visible {
   text-decoration: underline dotted var(--accent);
   text-underline-offset: 3px;
 }
+
+.llm-insertion-point {
+  border-left: 2px solid var(--accent);
+  margin-right: -2px;
+  pointer-events: none;
+}
+.llm-draft-options {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.llm-draft-options span {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.llm-diff .llm-draft-preview {
+  display: block;
+}

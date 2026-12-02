@@ -22,8 +22,8 @@ export function ProviderSettings({
         onChange={(e) => onChange({ ...value, enabled: e.target.checked })}
       />
       <p>
-        Press ⌘K to edit a selection in source or PDF. In source, ⌥⌘K opens passage review. Both
-        shortcuts use the current source line when the selection is empty.
+        Write LaTeX drafts at the cursor or from selected notes. ⌘K edits a passage or starts a
+        draft on a blank source line. ⌥⌘K opens passage review.
       </p>
       {value.enabled && (
         <>

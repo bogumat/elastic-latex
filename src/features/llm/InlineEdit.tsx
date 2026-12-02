@@ -6,7 +6,6 @@ import type { Documents } from '../editor/documents';
 import { applyReplacement, type EditTarget } from './selection';
 import { providers, type LlmSettings } from './preferences';
 import { attachEdit } from './inline-anchor';
-
 import { useModelRequest } from './useModelRequest';
 
 const suggestions = [
@@ -14,12 +13,21 @@ const suggestions = [
   ['Tighten', 'Make the prose more concise while preserving its meaning and LaTeX.'],
   ['Format LaTeX', 'Format the LaTeX source for readability. Preserve the rendered content.'],
 ];
-type Proposal = { instruction: string; text: string };
+const formats = {
+  auto: ['From prompt', 'Describe the LaTeX to write…'],
+  prose: ['Prose', 'Enter the points you want the paragraph to make…'],
+  equation: ['Equation', 'Describe the equation and its notation…'],
+  table: ['Table', 'Enter column headings and rows…'],
+  list: ['List', 'Enter the items and their order…'],
+} as const;
+type LatexFormat = keyof typeof formats;
+type Proposal = { instruction: string; text: string; format: LatexFormat };
 export default function InlineEdit({
   documents,
   target,
   settings,
   initialInstruction = '',
+  initialCompose = false,
   onClose,
   onError,
   onSettings,
@@ -28,6 +36,7 @@ export default function InlineEdit({
   target: EditTarget;
   settings: LlmSettings;
   initialInstruction?: string;
+  initialCompose?: boolean;
   onClose: () => void;
   onError: (message: string) => void;
   onSettings: () => void;
@@ -38,13 +47,19 @@ export default function InlineEdit({
   const request = useModelRequest();
   const { busy, stop: stopRequest } = request;
   const [instruction, setInstruction] = useState(initialInstruction);
+  const inserting = target.from === target.to;
+  const [compose, setCompose] = useState(initialCompose || inserting);
+  const [format, setFormat] = useState<LatexFormat>('auto');
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState('');
   const { provider, profiles } = settings;
   const { model, endpoint } = profiles[provider];
   const proposal = proposals[index];
-  const reviewing = !!proposal && proposal.instruction === instruction;
+  const reviewing =
+    !!proposal && proposal.instruction === instruction && proposal.format === format;
+  const hasNotes = compose && !!target.source.trim();
+  const title = compose ? 'Write LaTeX' : 'Edit with LLM';
   useLayoutEffect(() => {
     stopRequest();
     setProposals([]);
@@ -83,7 +98,7 @@ export default function InlineEdit({
     input.current?.focus();
   }
   function generate(prompt: string) {
-    if (busy || !model.trim() || !prompt.trim() || !anchor.current) return;
+    if (busy || !model.trim() || (!prompt.trim() && !hasNotes) || !anchor.current) return;
     setInstruction(prompt);
     setError('');
     input.current?.focus({ preventScroll: true });
@@ -93,12 +108,13 @@ export default function InlineEdit({
           connection: { provider, endpoint },
           model,
           instruction: prompt,
+          ...(compose && { format }),
           source: anchor.current!.current().source,
           requestId,
         }),
       (text) => {
         anchor.current!.current();
-        setProposals([...proposals, { instruction: prompt, text }]);
+        setProposals([...proposals, { instruction: prompt, text, format }]);
         setIndex(proposals.length);
       },
       setError,
@@ -133,13 +149,20 @@ export default function InlineEdit({
   function showProposal(next: number) {
     setIndex(next);
     setInstruction(proposals[next].instruction);
+    setFormat(proposals[next].format);
     setError('');
     input.current?.focus({ preventScroll: true });
   }
+  let primaryLabel = 'Generate';
+  if (reviewing) {
+    if (proposal.text === target.source) primaryLabel = 'Try again';
+    else if (inserting) primaryLabel = 'Insert';
+    else primaryLabel = compose ? 'Replace selection' : 'Apply';
+  }
   return createPortal(
-    <section className="inline-edit" aria-label="Edit with LLM" onKeyDown={keyDown}>
+    <section className="inline-edit" aria-label={title} onKeyDown={keyDown}>
       <header>
-        <strong>Edit with LLM</strong>
+        <strong>{title}</strong>
         <span
           className="llm-model"
           title={[providers[provider], model, endpoint].filter(Boolean).join(' · ')}
@@ -151,19 +174,52 @@ export default function InlineEdit({
           ×
         </button>
       </header>
+      {compose && (
+        <div className="llm-draft-options">
+          <label>
+            Format{' '}
+            <select
+              value={format}
+              disabled={busy}
+              onChange={(e) => setFormat(e.target.value as LatexFormat)}
+            >
+              {Object.entries(formats).map(([key, [label]]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span>{inserting ? 'Insert at cursor' : 'Replace selection'}</span>
+        </div>
+      )}
       <textarea
         ref={input}
         rows={1}
         title="Return to generate or apply · Shift+Return for a new line"
-        aria-label="What would you like to change?"
-        placeholder="What would you like to change?"
+        aria-label={compose ? 'Draft instructions' : 'What would you like to change?'}
+        placeholder={
+          compose
+            ? hasNotes
+              ? 'Additional instructions (optional)…'
+              : formats[format][1]
+            : 'What would you like to change?'
+        }
         value={instruction}
         readOnly={busy}
         onChange={(e) => setInstruction(e.target.value)}
       />
-      {proposal && proposal.text !== target.source && (
-        <ProposalDiff original={target.source} proposed={proposal.text} />
-      )}
+      {reviewing &&
+        proposal.text !== target.source &&
+        (inserting ? (
+          <div className="llm-diff">
+            <pre className="llm-draft-preview" aria-label="Generated LaTeX">
+              {proposal.text}
+            </pre>
+          </div>
+        ) : (
+          <ProposalDiff original={target.source} proposed={proposal.text} />
+        ))}
       {error && <p role="alert">{error}</p>}
       <footer>
         {!model.trim() ? (
@@ -177,8 +233,16 @@ export default function InlineEdit({
           </>
         ) : (
           <>
-            {!instruction && !proposal && (
+            {!compose && !instruction && !proposal && (
               <div className="llm-presets">
+                <button
+                  onClick={() => {
+                    setCompose(true);
+                    input.current?.focus();
+                  }}
+                >
+                  Write LaTeX…
+                </button>
                 {suggestions.map(([name, prompt]) => (
                   <button key={name} onClick={() => void generate(prompt)}>
                     {name}
@@ -215,11 +279,10 @@ export default function InlineEdit({
             )}
             <button
               className="primary llm-primary"
-              disabled={!instruction.trim()}
+              disabled={!instruction.trim() && !hasNotes}
               onClick={primary}
             >
-              {reviewing ? (proposal.text === target.source ? 'Try again' : 'Apply') : 'Generate'}{' '}
-              <kbd>↵</kbd>
+              {primaryLabel} <kbd>↵</kbd>
             </button>
           </>
         )}

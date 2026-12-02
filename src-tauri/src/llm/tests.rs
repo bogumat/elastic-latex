@@ -95,3 +95,48 @@ async fn review_with_installed_ollama_model() {
         "Expected an anchored comment about the deliberately ambiguous passage."
     );
 }
+
+#[tokio::test]
+#[ignore = "requires a separately running Ollama and ELASTIC_TEST_MODEL"]
+async fn draft_with_installed_ollama_model() {
+    let Ok(model) = std::env::var("ELASTIC_TEST_MODEL") else {
+        return;
+    };
+    let connection = || Connection {
+        provider: Provider::Ollama,
+        endpoint: std::env::var("ELASTIC_TEST_OLLAMA_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:11434".into()),
+    };
+    let table = draft::generate(
+        connection(),
+        &model,
+        draft::LatexFormat::Table,
+        "Use a plain two-column tabular. Keep the numbers as digits.",
+        "Trial | Count\nA | 17\nB | 23",
+    )
+    .await
+    .unwrap();
+    assert!(table.contains(r"\begin{tabular}") && table.contains(r"\end{tabular}"));
+    assert!(table.contains("17") && table.contains("23") && !table.contains("```"));
+    let prose = draft::generate(connection(), &model, draft::LatexFormat::Prose,
+        "Write one plain sentence reporting that 17 of 23 samples were accepted. Use the digits 17 and 23.", "").await.unwrap();
+    assert!(prose.contains("17") && prose.contains("23") && !prose.contains("```"));
+    println!("Synthetic LaTeX draft\n{prose}\n\n{table}");
+}
+
+#[tokio::test]
+async fn a_draft_requires_instructions_or_notes_and_enforces_the_existing_size_limit() {
+    let connection = || Connection {
+        provider: Provider::Ollama,
+        endpoint: "invalid".into(),
+    };
+    let empty = draft::generate(connection(), "m", draft::LatexFormat::Auto, " ", "").await;
+    assert!(empty.unwrap_err().contains("instruction"));
+    let too_large = "x".repeat(128 * 1024 + 1);
+    assert!(
+        draft::generate(connection(), "m", draft::LatexFormat::Auto, "", &too_large)
+            .await
+            .unwrap_err()
+            .contains("smaller passage")
+    );
+}

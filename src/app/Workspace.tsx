@@ -42,6 +42,12 @@ const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
 const QuickOpen = lazy(() => import('../features/projects/QuickOpen'));
 const GitPanel = lazy(() => import('../features/git/GitPanel'));
 
+interface InlineOptions {
+  returnToPage?: number;
+  instruction?: string;
+  compose?: boolean;
+}
+
 interface WorkspaceProps {
   api: Backend;
   project: Project;
@@ -97,9 +103,7 @@ export default function Workspace({
   const [treeVersion, setTreeVersion] = useState(0);
   const [editMenu, setEditMenu] = useState<EditMenu>();
   const [pdfDestination, setPdfDestination] = useState<PdfDestination>();
-  const [editTarget, setEditTarget] = useState<
-    EditTarget & { id: number; returnToPage?: number; instruction?: string }
-  >();
+  const [editTarget, setEditTarget] = useState<EditTarget & InlineOptions & { id: number }>();
   const [passage, setPassage] = useState<EditTarget & { id: number }>();
   const openReview = useCallback(
     (target: EditTarget) => {
@@ -112,18 +116,14 @@ export default function Workspace({
     },
     [onError],
   );
-  const openEdit = useCallback(
-    (target: EditTarget, returnToPage?: number, instruction?: string) => {
-      if (!instruction) setPassage(undefined);
-      setEditTarget((previous) => ({
-        ...target,
-        returnToPage,
-        instruction,
-        id: (previous?.id ?? 0) + 1,
-      }));
-    },
-    [],
-  );
+  const openEdit = useCallback((target: EditTarget, options: InlineOptions = {}) => {
+    if (!options.instruction) setPassage(undefined);
+    setEditTarget((previous) => ({
+      ...target,
+      ...options,
+      id: (previous?.id ?? 0) + 1,
+    }));
+  }, []);
   const closeMenu = useCallback(() => setEditMenu(undefined), []);
   const openSequence = useRef(0);
   const operations = useMemo(() => new ProjectOperations(documents), [documents]);
@@ -275,7 +275,7 @@ export default function Workspace({
         );
       if (selected) {
         const target = matchPdfText(opened, targetLine, selected);
-        if (target) openEdit(target, mode === 'pdf' ? page : undefined);
+        if (target) openEdit(target, { returnToPage: mode === 'pdf' ? page : undefined });
         else
           onError('Select the exact LaTeX passage in the source editor, then press ⌘K to edit it.');
       }
@@ -473,16 +473,28 @@ export default function Workspace({
               </button>
             )}
             {canRequestEdit && file && mode !== 'pdf' && (
-              <button
-                title="Review the source selection or current line (⌥⌘K)"
-                onClick={() => {
-                  const target = sourceTarget(file);
-                  if (target) openReview(target);
-                  else onError('Select a passage or place the cursor on a nonempty source line.');
-                }}
-              >
-                Review passage
-              </button>
+              <>
+                <button
+                  title="Generate LaTeX at the cursor or from the selected text"
+                  onClick={() => {
+                    const target = sourceTarget(file, 'write');
+                    if (target) openEdit(target, { compose: true });
+                    else onError('Use a single selection or cursor to write LaTeX.');
+                  }}
+                >
+                  Write LaTeX
+                </button>
+                <button
+                  title="Review the source selection or current line (⌥⌘K)"
+                  onClick={() => {
+                    const target = sourceTarget(file);
+                    if (target) openReview(target);
+                    else onError('Select a passage or place the cursor on a nonempty source line.');
+                  }}
+                >
+                  Review passage
+                </button>
+              </>
             )}
             <div className="view-switch" aria-label="Workspace view">
               {(['source', 'split', 'pdf'] as const).map((view) => (
@@ -544,7 +556,7 @@ export default function Workspace({
                     target={passage}
                     settings={settings.llm}
                     onSettings={() => onSettings('LLM Editing')}
-                    onRevise={(quote, instruction) => openEdit(quote, undefined, instruction)}
+                    onRevise={(quote, instruction) => openEdit(quote, { instruction })}
                     onClose={() => {
                       setPassage(undefined);
                       setLine(undefined);
@@ -634,6 +646,7 @@ export default function Workspace({
               documents={documents}
               target={editTarget}
               initialInstruction={editTarget.instruction}
+              initialCompose={editTarget.compose}
               onSettings={() => onSettings('LLM Editing')}
               onError={onError}
               settings={settings.llm}

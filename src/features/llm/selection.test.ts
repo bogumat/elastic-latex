@@ -1,6 +1,12 @@
 import { expect, it } from 'vitest';
 import { Documents } from '../editor/documents';
-import { applyReplacement, capture, fitsModelPassage, matchPdfText } from './selection';
+import {
+  applyReplacement,
+  capture,
+  fitsModelPassage,
+  matchPdfText,
+  sourceTarget,
+} from './selection';
 import { llmSettings } from './preferences';
 
 function fixture() {
@@ -46,4 +52,17 @@ it('migrates missing or invalid preferences to disabled local editing', () => {
   expect(llmSettings({ provider: 'constructor' as never, enabled: 'true' as never })).toEqual(
     llmSettings(),
   );
+});
+
+it('maps the writing cursor precisely and preserves CRLF when inserting a draft', () => {
+  const { docs, file } = fixture();
+  docs.edit(file, { selection: { anchor: 3 } });
+  expect(sourceTarget(file, 'write')).toMatchObject({ from: 3, to: 3, source: '' });
+  expect(sourceTarget(file, 'edit')?.source).toBe('Hello Hello');
+  docs.edit(file, { selection: { anchor: 8, head: 1 } });
+  expect(sourceTarget(file, 'write')?.source).toBe('ello He');
+  const target = capture(file, 3, 3);
+  applyReplacement(docs, target, '😀\nβ');
+  expect(file.state.sliceDoc()).toBe('Hel😀\r\nβlo Hello\r\nHello\\ref{figure}');
+  expect(file.state.selection.main.head).toBe(7);
 });

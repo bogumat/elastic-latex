@@ -83,12 +83,20 @@ PDF dark mode changes the viewer background, controls and rendered page colors. 
 
 Further candidates found in the code review are TeX engine/toolchain selection (`builds.rs` currently discovers latexmk/pdfLaTeX), configurable build timeout (currently 120 seconds), search exclusions/file types (`project_index.rs`), keyboard shortcut overrides, and PDF resolution/cache limits. These require backend/validation or performance work before exposing them as working settings; they are not currently controls.
 
-## Edit with LLM
+## Write and edit LaTeX with an LLM
 
 LLM editing is off by default. In **Settings → LLM Editing**, enable it and choose a provider.
 
 - **Local Ollama** connects to a separately running Ollama server, initially at `http://127.0.0.1:11434`. Install models through Ollama. Click **List installed models** and choose the exact tag in **Model name**, or type it directly. Elastic only needs the server URL and tag.
 - **OpenAI** and **Anthropic** use your model ID and API key. **OpenAI-compatible server** accepts an API base URL, a model ID and an optional key. **Save key** stores the credential in macOS Keychain for that endpoint. **Remove key** deletes it.
+
+### Write LaTeX
+
+Choose **Write LaTeX** in the source toolbar to insert at the cursor or replace selected notes. On a blank source line, **⌘K** opens the same composer. Choose **From prompt**, **Prose**, **Equation**, **Table**, or **List**. Describe what to generate, or select notes as input and leave the additional instructions empty. Only the instruction and selected material are sent.
+
+For example, select a few rows of measurements, choose **Table**, and press **Generate**. Inspect the proposed LaTeX, then choose **Replace selection**. For a new paragraph, place the cursor where it belongs, choose **Prose**, and enter the points to cover. **Insert** places the previewed draft at that position. Both actions support one-step undo.
+
+### Edit a passage
 
 Select a passage in the source or PDF and press **⌘K** (Ctrl+K on other keyboards), or right-click **edit with LLM**. In source, a cursor on a nonempty line targets that line. The prompt opens directly below the highlighted LaTeX. Type an instruction and press **Return**, or choose **Proofread**, **Tighten** or **Format LaTeX** to generate immediately. **Shift+Return** adds a line to the instruction.
 
@@ -102,7 +110,7 @@ In the source editor, select a passage or place the cursor on a nonempty line. C
 
 Each comment quotes the words it refers to. Click the quote to select it for manual editing, **Dismiss** it, or choose **Revise…** to open ⌘K with the comment as an editable instruction. **Generate** requests a replacement for that quote. Other comments follow edits elsewhere in the file. **Stop** cancels a pending review. Closing the panel discards its comments.
 
-The [editor interaction research](LLM_INTERACTIONS.md) ranks seven designs and explains the choice of passage review.
+The [editor interaction research](LLM_INTERACTIONS.md) ranks eight interfaces for generating and editing LaTeX.
 
 ## Prototype limits
 
@@ -150,7 +158,7 @@ ELASTIC_CHROME='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' np
 
 The browser tests use an explicit test-only IPC bridge for compile/Git results, plus the actual bundled PDF engine/worker. Rust integration tests exercise real latexmk and real Git against temporary local bare repositories. Fork tests use a fake GitHub CLI; they never create a real fork or push to GitHub. Tests cover malformed URLs, destination collisions, filenames/renames, commit/push/pull, divergence, cancellation, recent-folder history, and buffer reconciliation. A native packaged-app smoke test has also verified project opening, multi-file compilation, and PDF display.
 
-To exercise both model interactions with synthetic passages, start Ollama locally and substitute an installed model tag in this command.
+To exercise drafting, inline editing and passage review with synthetic passages, start Ollama locally and substitute an installed model tag in this command.
 
 ```sh
 ELASTIC_TEST_MODEL='your-model:tag' cargo test --manifest-path src-tauri/Cargo.toml with_installed_ollama_model -- --ignored

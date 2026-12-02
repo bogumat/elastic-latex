@@ -323,3 +323,100 @@ test('editing the passage stops its pending review and blocks stale feedback', a
   await expect(review.getByRole('listitem')).toHaveCount(0);
   await expect(page.locator('.cm-line').filter({ hasText: 'mine' })).toBeVisible();
 });
+
+test('draft on an empty line, preview, insert, continue typing and undo', async ({ page }) => {
+  await setup(page);
+  await enable(page);
+  const content = page.locator('.cm-content');
+  await content.focus();
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Meta+k');
+  const draft = page.getByRole('region', { name: 'Write LaTeX' });
+  await expect(draft.getByRole('button', { name: 'Generate' })).toBeDisabled();
+  await draft.getByLabel('Format').selectOption('equation');
+  const prompt = draft.getByLabel('Draft instructions');
+  await prompt.fill('Display x squared.');
+  await prompt.press('Enter');
+  await expect(draft.getByLabel('Generated LaTeX')).toHaveText('\\[x^2\\]');
+  await expect(content.locator('.cm-line')).toHaveText('');
+  expect(await modelCalls(page, 'generate_llm_edit')).toEqual([
+    {
+      model: 'test-local:latest',
+      connection: { provider: 'ollama', endpoint: 'http://127.0.0.1:11434' },
+      format: 'equation',
+      instruction: 'Display x squared.',
+      source: '',
+      requestId: expect.any(String),
+    },
+  ]);
+  await prompt.press('Enter');
+  await expect(draft).toHaveCount(0);
+  await expect(content).toBeFocused();
+  await page.keyboard.insertText('!');
+  await expect(content.locator('.cm-line')).toHaveText('\\[x^2\\]!');
+  await page.keyboard.press('Meta+z');
+  await expect(content.locator('.cm-line')).toHaveText('\\[x^2\\]');
+  await page.keyboard.press('Meta+z');
+  await expect(content.locator('.cm-line')).toHaveText('');
+});
+
+test('write from selected notes and compare drafts without losing the chosen format', async ({
+  page,
+}) => {
+  await setup(page);
+  await enable(page);
+  const content = page.locator('.cm-content');
+  const notes = 'Sample | Count\nA | 17\nB | 23';
+  await content.focus();
+  await page.keyboard.press('Meta+a');
+  await page.keyboard.insertText(notes);
+  await page.keyboard.press('Meta+a');
+  await page.getByRole('button', { name: 'Write LaTeX', exact: true }).click();
+  const draft = page.getByRole('region', { name: 'Write LaTeX' });
+  await draft.getByLabel('Format').selectOption('table');
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(draft.getByLabel('Proposed', { exact: true })).toContainText('\\begin{tabular}');
+  expect(await modelCalls(page, 'generate_llm_edit')).toEqual([
+    expect.objectContaining({ source: notes, format: 'table', instruction: '' }),
+  ]);
+  await draft.getByLabel('Format').selectOption('prose');
+  await expect(draft.getByRole('group', { name: 'Proposed changes' })).toHaveCount(0);
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(draft.getByLabel('Proposed', { exact: true })).toContainText('23 samples');
+  await draft.getByRole('button', { name: 'Previous proposal' }).click();
+  await expect(draft.getByLabel('Format')).toHaveValue('table');
+  await draft.getByRole('button', { name: 'Replace selection' }).click();
+  await expect(content).toContainText('\\end{tabular}');
+  await page.keyboard.press('Meta+z');
+  await expect(content.locator('.cm-line')).toHaveText(notes.split('\n'));
+});
+
+test('insertion follows other edits and refuses a changed insertion point', async ({ page }) => {
+  await setup(page);
+  await enable(page);
+  const write = page.getByRole('button', { name: 'Write LaTeX', exact: true });
+  const draft = page.getByRole('region', { name: 'Write LaTeX' });
+  const line = page.locator('.cm-line').filter({ hasText: 'Hello Elastic' });
+  await line.click();
+  await page.keyboard.press('Meta+ArrowRight');
+  await write.click();
+  await draft.getByLabel('Draft instructions').fill('Report the sample count.');
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  const insert = draft.getByRole('button', { name: 'Insert', exact: false });
+  await expect(insert).toBeVisible();
+  await page.locator('.cm-line').first().click();
+  await page.keyboard.insertText('😀');
+  await insert.click();
+  await expect(line).toHaveText('Hello ElasticThe trial tested 23 samples.');
+  await write.click();
+  await draft.getByLabel('Draft instructions').fill('Add a second sentence.');
+  await draft.getByRole('button', { name: 'Generate' }).click();
+  await expect(insert).toBeVisible();
+  await line.click();
+  await page.keyboard.press('Meta+ArrowRight');
+  await page.keyboard.insertText('mine');
+  await insert.click();
+  await expect(draft.getByRole('alert')).toContainText('insertion point changed');
+  await expect(line).toHaveText('Hello ElasticThe trial tested 23 samples.mine');
+});

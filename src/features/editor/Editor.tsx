@@ -160,7 +160,7 @@ export const Editor = memo(function Editor({
           !event.shiftKey &&
           (event.code === 'KeyK' || event.key.toLowerCase() === 'k');
         if (!review && !isEditShortcut(event)) return;
-        const target = sourceTarget(file);
+        const target = sourceTarget(file, review ? 'review' : 'edit');
         if (!target) return;
         event.preventDefault();
         event.stopPropagation();

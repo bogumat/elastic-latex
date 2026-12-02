@@ -1,4 +1,5 @@
 use crate::app_state::AppState;
+use crate::llm::draft::{self, LatexFormat};
 use crate::llm::review::{Focus, ReviewNote};
 use crate::llm::{self, Connection};
 use std::future::Future;
@@ -21,8 +22,16 @@ pub async fn generate_llm_edit(
     model: String,
     instruction: String,
     source: String,
+    format: Option<LatexFormat>,
 ) -> Result<String, String> {
-    let generate = llm::generate_llm_edit(connection, model, instruction, source);
+    let generate = async move {
+        match format {
+            Some(format) => {
+                draft::generate(connection, &model, format, &instruction, &source).await
+            }
+            None => llm::generate_llm_edit(connection, model, instruction, source).await,
+        }
+    };
     cancellable(&state, request_id, generate).await
 }
 

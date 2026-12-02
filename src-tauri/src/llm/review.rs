@@ -28,7 +28,7 @@ pub async fn request(
         Focus::Argument => "Identify missing logical steps or claims whose scope exceeds the support given in this passage.",
         Focus::Latex => "Identify likely LaTeX source or typesetting problems visible in this passage.",
     };
-    let answer = generate(connection, &model, SYSTEM, instruction, &source).await?;
+    let answer = generate(connection, &model, SYSTEM, instruction, Some(&source)).await?;
     parse_notes(&source, &answer)
 }
 
