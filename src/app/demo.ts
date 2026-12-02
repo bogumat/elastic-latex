@@ -1,3 +1,4 @@
+import { literalPattern } from '../features/projects/replace';
 import type { Backend } from '../shared/contracts/backend';
 
 export const sample = String.raw`\documentclass[11pt]{article}
@@ -38,19 +39,18 @@ const files = new Map([
 ]);
 const folders = new Set<string>();
 export const demo: Backend = {
-  searchProject: async (_, query, sensitive, overlays) => ({
-    hits: [...files].flatMap(([path, text]) =>
-      (overlays[path] ?? text)
-        .split('\n')
-        .flatMap((text, i) =>
-          (sensitive ? text.includes(query) : text.toLowerCase().includes(query.toLowerCase()))
-            ? [{ path, line: i + 1, text }]
-            : [],
-        ),
-    ),
-    limited: false,
-    skipped: 0,
-  }),
+  searchProject: async (_, query, sensitive, overlays) => {
+    const pattern = literalPattern(query, sensitive);
+    return {
+      hits: [...files].flatMap(([path, text]) =>
+        (overlays[path] ?? text)
+          .split('\n')
+          .flatMap((text, i) => (text.search(pattern) >= 0 ? [{ path, line: i + 1, text }] : [])),
+      ),
+      limited: false,
+      skipped: 0,
+    };
+  },
   indexFiles: async () => [...files.keys()],
   fileAction: async () => {
     throw new Error('File management requires the desktop app.');

@@ -120,6 +120,9 @@ mockIPC(
           caseSensitive: boolean;
           overlays: Record<string, string>;
         };
+        if (query === 'hold scan') {
+          await new Promise<void>((resolve) => Object.assign(window, { finishScan: resolve }));
+        }
         const all = new Map([
           ...extraFiles,
           ...(mainPath ? [[mainPath, source] as [string, string]] : []),

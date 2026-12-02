@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Backend, SearchResults } from '../../shared/contracts/backend';
 import type { Documents } from '../editor/documents';
 import { Modal } from '../../shared/Modal';
@@ -32,39 +32,48 @@ export default function ProjectSearch({
     [refresh, setRefresh] = useState(0),
     [message, setMessage] = useState(''),
     [error, setError] = useState('');
+  const pending = useRef(Promise.resolve());
   useEffect(() => {
     let current = true;
     setResult(undefined);
     setError('');
-    if (!query.trim()) {
+    if (!query) {
       setLoading(false);
       return;
     }
     setLoading(true);
     const timer = setTimeout(() => {
-      const overlays = Object.fromEntries(
-        [...documents.files.values()].map((file) => [file.path, file.state.sliceDoc()]),
-      );
-      void api
-        .searchProject(documents.projectId, query, sensitive, overlays)
-        .then((result) => {
+      // Let the current disk scan finish. Only the newest waiting query needs
+      // a fresh snapshot of the open documents and another native invocation.
+      pending.current = pending.current.then(async () => {
+        if (!current) return;
+        try {
+          const overlays = Object.fromEntries(
+            [...documents.files.values()].map((file) => [file.path, file.state.sliceDoc()]),
+          );
+          const result = await api.searchProject(documents.projectId, query, sensitive, overlays);
           if (current) setResult(result);
-        })
-        .catch((reason) => {
+        } catch (reason) {
           if (current) setError(String(reason));
-        })
-        .finally(() => {
+        } finally {
           if (current) setLoading(false);
-        });
+        }
+      });
     }, 250);
     return () => {
       current = false;
       clearTimeout(timer);
     };
   }, [api, documents, query, sensitive, refresh]);
-  const groups = new Map<string, SearchResults['hits']>();
-  for (const hit of result?.hits ?? [])
-    groups.set(hit.path, [...(groups.get(hit.path) ?? []), hit]);
+  const groups = useMemo(() => {
+    const grouped = new Map<string, SearchResults['hits']>();
+    for (const hit of result?.hits ?? []) {
+      const previous = grouped.get(hit.path);
+      if (previous) previous.push(hit);
+      else grouped.set(hit.path, [hit]);
+    }
+    return grouped;
+  }, [result]);
   return (
     <Modal
       title="Search project"

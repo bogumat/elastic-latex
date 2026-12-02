@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Backend } from '../../shared/contracts/backend';
 import { Modal } from '../../shared/Modal';
 
-export function fuzzyScore(path: string, query: string) {
-  const text = path.toLowerCase(),
-    search = query.toLowerCase().trim();
+function fuzzyScore(path: string, search: string) {
+  const text = path.toLowerCase();
+  const lastSlash = text.lastIndexOf('/');
   let previous = -1,
     score = 0;
   for (const char of search) {
     const index = text.indexOf(char, previous + 1);
     if (index < 0) return -Infinity;
     score += index === previous + 1 ? 8 : 1;
-    if (index > text.lastIndexOf('/')) score += 3;
+    if (index > lastSlash) score += 3;
     previous = index;
   }
   return score - text.length / 1000;
@@ -49,11 +49,14 @@ export default function QuickOpen({
       current = false;
     };
   }, [api, projectId]);
-  const matches = files
-    .map((path) => ({ path, score: fuzzyScore(path, query) }))
-    .filter((item) => item.score > -Infinity)
-    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
-    .slice(0, 50);
+  const matches = useMemo(() => {
+    const search = query.toLowerCase().trim();
+    return files
+      .map((path) => ({ path, score: fuzzyScore(path, search) }))
+      .filter((item) => item.score > -Infinity)
+      .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
+      .slice(0, 50);
+  }, [files, query]);
   function open(path: string) {
     onOpen(path);
     onClose();
