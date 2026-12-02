@@ -86,6 +86,10 @@ mockIPC(
         if (new URLSearchParams(location.search).has('cancelpicker')) return null;
         return '/test/project';
       case 'open_project':
+        if (new URLSearchParams(location.search).has('switchfailure') && recent.length) {
+          await new Promise<void>((resolve) => Object.assign(window, { finishSwitch: resolve }));
+          throw new Error('The selected folder is unavailable.');
+        }
         if ((args as { initialize?: boolean }).initialize) source = 'New article starter';
         recent = [{ name: 'Test article', path: (args as { path: string }).path }];
         return { id: 'test', ...recent[0] };
@@ -213,6 +217,17 @@ mockIPC(
           throw new Error('Files temporarily unavailable');
         return { 'main.tex': { text: source, version, lineEnding: '\n' } };
       case 'save_file': {
+        if (new URLSearchParams(location.search).has('conflict')) {
+          if (version === '1') {
+            source = 'Externally edited document';
+            version = 'external';
+          }
+          if ((args as { expectedVersion: string }).expectedVersion !== version)
+            throw new Error('File changed on disk');
+          source = (args as { text: string }).text;
+          version += '-saved';
+          return version;
+        }
         if (new URLSearchParams(location.search).has('saveerror'))
           throw new Error('File changed on disk');
         const { path, text } = args as { path: string; text: string };

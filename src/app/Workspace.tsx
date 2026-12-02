@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { desktop, type Backend, type Project, type Toolchain } from '../shared/contracts/backend';
-import type { Documents } from '../features/editor/documents';
+import type { Document, Documents } from '../features/editor/documents';
 import { Editor } from '../features/editor/Editor';
 import { EditorTabs } from '../features/editor/EditorTabs';
 import { FileTree } from '../features/projects/FileTree';
@@ -18,7 +18,7 @@ import { Sidebar } from '../features/projects/Sidebar';
 import { Breadcrumbs } from '../features/projects/Breadcrumbs';
 import type { SourceLocation } from '../features/editor/outline';
 import { darkTheme, type EditorSettings } from '../features/settings/preferences';
-import { ProjectOperations } from './project-operations';
+import { ProjectOperations, type WorkspaceControl } from './project-operations';
 import { useProjectActions } from './useProjectActions';
 import { useBuild } from './useBuild';
 import type { PdfDestination } from '../features/preview/usePdfDestination';
@@ -30,6 +30,7 @@ import { SelectionMenu, type EditMenu } from '../features/llm/SelectionMenu';
 import { matchPdfText, type EditTarget } from '../features/llm/selection';
 
 const InlineEdit = lazy(() => import('../features/llm/InlineEdit'));
+const DiskReview = lazy(() => import('../features/editor/DiskReview'));
 const Preview = lazy(() => import('../features/preview/Preview'));
 const ProjectSearch = lazy(() => import('../features/projects/ProjectSearch'));
 const QuickOpen = lazy(() => import('../features/projects/QuickOpen'));
@@ -47,7 +48,7 @@ interface WorkspaceProps {
   onError: (message: string) => void;
   settings: EditorSettings;
   onSettings: (category: 'All' | 'LLM Editing') => void;
-  control: React.RefObject<{ save: () => Promise<void>; busy: () => boolean } | null>;
+  control: React.RefObject<WorkspaceControl | null>;
 }
 export default function Workspace({
   api,
@@ -83,6 +84,7 @@ export default function Workspace({
   const effectiveTheme = darkTheme(settings);
   useEffect(() => documents.configure(settings), [documents, settings, effectiveTheme]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [reviewFile, setReviewFile] = useState<Document>();
   const [sidebarHidden, setSidebarHidden] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
@@ -106,7 +108,8 @@ export default function Workspace({
   );
   const building = operation?.kind === 'build';
   const gitBusy = operation?.kind === 'git' ? operation.action : null;
-  const fileBusy = operation?.kind === 'files' || operation?.kind === 'reload';
+  const leaving = operation?.kind === 'leave';
+  const fileBusy = leaving || operation?.kind === 'files' || operation?.kind === 'reload';
   const { result, artifact, builtRevision, log, panel, setPanel, compile, invalidate } = useBuild({
     api,
     documents,
@@ -170,11 +173,19 @@ export default function Workspace({
     await documents.saveAll();
   }, [documents, operations]);
   useEffect(() => {
-    control.current = { save: saveAll, busy: () => !!operations.snapshot().active };
+    control.current = {
+      save: saveAll,
+      busy: () => !!operations.snapshot().active,
+      leave: (action) =>
+        operations.run({ kind: 'leave' }, async () => {
+          await documents.saveAll();
+          await action();
+        }),
+    };
     return () => {
       control.current = null;
     };
-  }, [control, saveAll, operations]);
+  }, [control, saveAll, operations, documents]);
   const openFile = useCallback(
     (path: string, targetLine?: number, preview = false) => {
       const request = ++openSequence.current;
@@ -195,7 +206,8 @@ export default function Workspace({
   );
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
-      if (!event.metaKey && !event.ctrlKey) return;
+      if (operations.snapshot().active?.kind === 'leave' || (!event.metaKey && !event.ctrlKey))
+        return;
       if (event.key.toLowerCase() === 'b') {
         event.preventDefault();
         setSidebarHidden((value) => !value);
@@ -222,7 +234,7 @@ export default function Workspace({
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [compile]);
+  }, [compile, operations]);
   const openSource = useCallback(
     async (path: string, targetLine: number, selected: string | undefined, page: number) => {
       setPdfDestination(undefined);
@@ -539,6 +551,19 @@ export default function Workspace({
         <SelectionMenu menu={editMenu} close={closeMenu} onError={onError} />
       )}
       <Suspense fallback={null}>
+        {reviewFile && documents.files.get(reviewFile.path) === reviewFile && (
+          <DiskReview
+            documents={documents}
+            file={reviewFile}
+            onClose={() => setReviewFile(undefined)}
+            onResolve={async (comparison, choice) => {
+              await operations.run({ kind: 'files' }, () =>
+                documents.resolveDisk(comparison, choice),
+              );
+              onError('');
+            }}
+          />
+        )}
         {canRequestEdit &&
           editTarget &&
           documents.files.get(editTarget.path) === editTarget.file && (
@@ -582,6 +607,11 @@ export default function Workspace({
       </Suspense>
       <footer className="status-bar">
         <SaveIndicator file={file} building={building || !!gitBusy} />
+        {file?.status === 'error' && (
+          <button disabled={!!operation || reloadFailed} onClick={() => setReviewFile(file)}>
+            Compare with disk
+          </button>
+        )}
         <span>{freshness}</span>
         <span className="muted">
           {desktop ? 'Local · pdfLaTeX' : 'Browser sample'}

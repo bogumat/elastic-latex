@@ -1,9 +1,11 @@
 import {
   Compartment,
   EditorState,
+  Text,
   type Transaction,
   type TransactionSpec,
 } from '@codemirror/state';
+import { isolateHistory } from '@codemirror/commands';
 import type { Backend, FileData } from '../../shared/contracts/backend';
 import { editorExtensions, settingsExtensions } from './extensions';
 import { loadSettings, type EditorSettings } from '../settings/preferences';
@@ -23,6 +25,16 @@ export interface Document {
   timer?: ReturnType<typeof setTimeout>;
   deadline?: ReturnType<typeof setTimeout>;
   saving?: Promise<void>;
+}
+
+const lineSeparator = new Compartment();
+export interface DiskComparison {
+  file: Document;
+  path: string;
+  revision: number;
+  version: string;
+  editorText: string;
+  disk: FileData;
 }
 
 // React sees metadata transitions only. CodeMirror owns persistent text and history.
@@ -130,7 +142,7 @@ export class Documents {
         extensions: [
           editorExtensions,
           preferences.of(settingsExtensions(this.settings)),
-          EditorState.lineSeparator.of(data.lineEnding),
+          lineSeparator.of(EditorState.lineSeparator.of(data.lineEnding)),
         ],
       }),
       version: data.version,
@@ -177,12 +189,15 @@ export class Documents {
       return this.save(file);
     }
     if (file.revision === file.savedRevision) return;
+    await this.write(file, file.version);
+  }
+  private async write(file: Document, expectedVersion: string) {
     const revision = file.revision;
     // Exactly one whole-document serialization, when a save is actually due.
     const text = file.state.sliceDoc();
     this.status(file, 'saving');
     file.saving = this.api
-      .saveFile(this.projectId, file.path, text, file.version)
+      .saveFile(this.projectId, file.path, text, expectedVersion)
       .then((version) => {
         file.version = version;
         file.savedRevision = revision;
@@ -199,6 +214,56 @@ export class Documents {
       });
     await file.saving;
     if (file.revision !== file.savedRevision) this.schedule(file);
+  }
+  private checkComparison({
+    file,
+    path,
+    revision,
+    version,
+  }: Pick<DiskComparison, 'file' | 'path' | 'revision' | 'version'>) {
+    if (
+      this.disposed ||
+      this.files.get(path) !== file ||
+      file.revision !== revision ||
+      file.version !== version ||
+      file.saving
+    ) {
+      throw new Error('The editor changed during review. Refresh the comparison.');
+    }
+  }
+  async compareDisk(file: Document): Promise<DiskComparison> {
+    const snapshot = { file, path: file.path, revision: file.revision, version: file.version };
+    const disk = await this.api.readFile(this.projectId, snapshot.path);
+    this.checkComparison(snapshot);
+    return { ...snapshot, editorText: file.state.sliceDoc(), disk };
+  }
+  async resolveDisk(comparison: DiskComparison, choice: 'editor' | 'disk') {
+    this.checkComparison(comparison);
+    const { file, disk, path } = comparison;
+    if (choice === 'editor') {
+      // Use the reviewed disk hash for this write only. Another external
+      // change must fail the same native checks as an ordinary save.
+      await this.write(file, disk.version);
+      return;
+    }
+    const latest = await this.api.readFile(this.projectId, path);
+    this.checkComparison(comparison);
+    if (latest.version !== disk.version)
+      throw new Error('The disk file changed again. Refresh the comparison.');
+    this.edit(file, {
+      changes: {
+        from: 0,
+        to: file.state.doc.length,
+        insert: Text.of(disk.text.split(disk.lineEnding)),
+      },
+      effects: lineSeparator.reconfigure(EditorState.lineSeparator.of(disk.lineEnding)),
+      annotations: isolateHistory.of('full'),
+      userEvent: 'input.revert',
+    });
+    file.version = disk.version;
+    file.savedRevision = file.revision;
+    file.error = undefined;
+    this.status(file, 'saved');
   }
   async saveAll() {
     await Promise.all(this.opening.values());

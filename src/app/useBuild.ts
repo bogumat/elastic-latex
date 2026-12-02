@@ -42,7 +42,7 @@ export function useBuild({
       return;
     }
     if (active) {
-      pending.current = true;
+      if (active.kind !== 'leave') pending.current = true;
       return;
     }
     setLog('');

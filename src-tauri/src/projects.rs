@@ -212,7 +212,9 @@ pub fn save(project: &Project, relative: &str, text: &str, expected: &str) -> Re
     let path = project.resolve(relative)?;
     let check = || -> Result<()> {
         if digest(&fs::read(&path).map_err(|e| e.to_string())?) != expected {
-            return Err("File changed on disk. Your edits are retained; reopen after resolving the external change.".into());
+            return Err(
+                "File changed on disk. Choose Compare with disk to review both versions.".into(),
+            );
         }
         Ok(())
     };

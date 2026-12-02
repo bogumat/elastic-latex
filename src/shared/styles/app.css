@@ -951,6 +951,34 @@ textarea:focus-visible {
 .editor-dialog::backdrop {
   background: #182a3c55;
 }
+.editor-dialog.disk-review {
+  width: min(960px, 94vw);
+}
+.disk-versions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.disk-versions textarea {
+  display: block;
+  width: 100%;
+  height: min(45vh, 30rem);
+  margin-top: 6px;
+  padding: 8px;
+  resize: none;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+.disk-review footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
 .editor-dialog > header {
   display: flex;
   justify-content: space-between;
