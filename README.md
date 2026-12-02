@@ -1,6 +1,6 @@
 # Elastic
 
-A local LaTeX editor for macOS. This repository contains the first working performance prototype described in [ARCHITECTURE.md](ARCHITECTURE.md).
+A local LaTeX editor for macOS. The architecture proposal includes a [review of the implementation and remaining priorities](ARCHITECTURE.md#implementation-review--2-december-2026).
 
 ## Run
 
@@ -55,12 +55,12 @@ Install your own normal Rust toolchain for ongoing development; `/private/tmp` i
 - **⌘,** / the gear button opens searchable Settings, including from the welcome screen. Categories cover Appearance, Editor, Files & Saving, Workspace and PDF Viewer. App and PDF themes are independent; PDF supports Light/Dark/Follow App/System. Editor, autosave, tab/reveal and default view/zoom preferences persist locally. Manual ⌘S and save-on-close still work with autosave disabled.
 - Edit UTF-8 LaTeX/BibTeX source in CodeMirror, with syntax highlighting, completions, find/replace, line numbers, and retained tab selections/undo history.
 - The source editor uses the system spell-checker as you type. Right-click an underlined word for suggestions. Toggle **Check spelling** in **Settings → Editor**.
-- Revision-aware autosave, atomic replacement, preserved LF/CRLF and file permissions, and pre-write external-change checks. Failed writes keep edits dirty. Closing the window and switching projects flush pending saves.
+- Revision-aware autosave, atomic replacement, preserved LF/CRLF and file permissions, and pre-write external-change checks. If a save fails, choose **Compare with disk** in the status bar. Review both versions and choose which to keep. Taking the disk version creates an undoable edit. Saving the editor version checks the disk hash again. Closing the window and switching projects flush pending saves.
 - Explicit root selection. Prefer `main.tex`, otherwise automatically choose only a single top-level candidate. If there are several, open the desired source and select it in **Root**.
 - Local `latexmk`/pdfLaTeX compilation, cancellation of the process group, a 120-second timeout, bounded logs, and file/line diagnostics.
 - Incremental build directories and stable successful PDF artifacts. Failed/cancelled builds retain the previous preview; edits during compilation mark the result out of date.
-- Locally bundled PDF.js worker/resources, continuous scrolling with offscreen canvas eviction, selectable text, page navigation, zoom, fit width, and PDF export.
-- Double-click PDF text or images to open the matching `.tex` source line using SyncTeX. PDF-only view switches to Split so the source is visible. Recompile after source changes for accurate navigation.
+- The PDF viewer mounts visible pages and their neighbors. Type a page number and press Return to jump, or use the previous/next buttons. Zoom, fit width, text selection and PDF export work offline.
+- Double-click PDF text or images to open the matching `.tex` source line. To go the other way, place the cursor in a compiled source file and choose **Show in PDF**. Elastic marks the position using SyncTeX and opens Split view when needed. Recompile after source changes to refresh the map.
 - Collapse environments, multiline brace groups, and section contents using the arrows beside source line numbers; click the folded placeholder to expand again. Folding only affects display; hidden text is still saved and compiled.
 - LaTeX completion uses **Tab** to accept, **↑/↓** to choose, and **Esc** to dismiss; **Enter** inserts a newline. Square brackets offer context-specific options for floats, image sizing, standard document classes, alignment, and common packages such as geometry and hyperref. Key/value options also suggest common values; custom values remain editable. These are curated suggestions, not a complete catalog of every LaTeX package.
 - Completing `\begin` opens an environment picker. Choose a name such as `itemize` with Tab to insert an indented block with its matching `\end`; list templates include the first `\item`. Tab also expands a manually typed opening such as `\begin{itemize}` and moves between template fields. Completing an existing block preserves its body and closing tag. `\end` and `\end{…}` suggest the innermost open environment in the current source file, respecting nesting and ignoring comments and literal examples.
@@ -98,7 +98,7 @@ PDF selections use SyncTeX to find the source file and line. When the preview is
 
 ## Prototype limits
 
-This is the initial vertical slice, not the first complete release. It does **not** yet provide crash recovery, general external-change watching/reloading or a conflict-resolution UI, persisted editor sessions, template-based project creation, toolchain selection, or automatic compilation. Git pulls explicitly refresh open buffers, and recent working folders are persisted. A save conflict retains your buffer and reports the error; copy valuable unsaved text elsewhere before closing/reopening to resolve it. Force quit and crashes can still lose unsaved edits, including edits held during a build or Git action.
+Recent folders and application settings persist between sessions. Crash recovery, external-change watching, saved tab sessions, project templates, toolchain selection and automatic compilation remain open. A Git pull refreshes open buffers. Force quit and crashes can still lose unsaved edits, including edits held during a build or Git action.
 
 Quick Open/search index text files (`tex`, `bib`, `sty`, `cls`, `txt`, `md`, `csv`, `json`, `yaml`, `yml`), skipping hidden directories, symlinks, `node_modules`, `target` and `dist`. Indexing is limited to 10,000 files, 4,096 folders and 64 levels. Search returns up to 500 matching lines and scans at most 64 MiB per request; open-buffer overlays are limited to 32 MiB. Narrow the query if limits are reached. Replace All is disabled for truncated results or unreadable files. Search and replacement are literal, without regex or whole-word options. Multi-file replacement is not a filesystem transaction: failed saves keep affected edits in their tabs and report errors; other files may already be saved.
 
