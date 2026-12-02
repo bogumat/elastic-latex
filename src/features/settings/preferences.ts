@@ -1,4 +1,7 @@
+import { llmSettings, type LlmSettings } from '../llm/preferences';
+
 export interface EditorSettings {
+  llm: LlmSettings;
   theme: 'light' | 'dark' | 'system';
   fontSize: number;
   tabSize: number;
@@ -15,6 +18,7 @@ export interface EditorSettings {
   defaultView: 'split' | 'source' | 'pdf';
 }
 export const defaultSettings: EditorSettings = {
+  llm: llmSettings(),
   theme: 'light',
   fontSize: 14,
   tabSize: 2,
@@ -32,6 +36,7 @@ export const defaultSettings: EditorSettings = {
 };
 export function normalizeSettings(value: Partial<EditorSettings>): EditorSettings {
   return {
+    llm: llmSettings(value.llm),
     theme: ['light', 'dark', 'system'].includes(value.theme ?? '') ? value.theme! : 'light',
     fontSize:
       typeof value.fontSize === 'number' && Number.isFinite(value.fontSize)

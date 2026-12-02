@@ -18,6 +18,7 @@ pub(crate) struct AppState {
     pub(crate) artifact: Mutex<Option<(String, String, PathBuf)>>,
     pub(crate) toolchain: tokio::sync::OnceCell<builds::Toolchain>,
     pub(crate) sequence: AtomicU64,
+    pub(crate) llm_cancel: Mutex<Option<(String, tokio::sync::oneshot::Sender<()>)>>,
     pub(crate) git_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 

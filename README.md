@@ -77,10 +77,24 @@ The Settings catalog is data-driven (`src/features/settings/catalog.ts`), with v
 | Files & Saving | Autosave, autosave delay (0.25–3 seconds), preview tabs |
 | Workspace | Automatic active-file reveal, default project layout |
 | PDF Viewer | Independent PDF theme, default zoom |
+| LLM Editing | Enable selection edits, choose a provider and model, manage API keys |
 
 PDF dark mode changes the viewer background, controls and rendered page colors. It inverts page colors, including embedded images, using a display filter. It does not change the PDF file or exported colors, reload the PDF, or reset scrolling. Use PDF Light mode when inspecting original image/chart colors. Default zoom changes apply to the current preview; default workspace layout is used the next time a project opens. Autosave retains the five-second ceiling during continuous typing. Disabling preview tabs pins existing preview tabs.
 
 Further candidates found in the code review are TeX engine/toolchain selection (`builds.rs` currently discovers latexmk/pdfLaTeX), configurable build timeout (currently 120 seconds), search exclusions/file types (`project_index.rs`), keyboard shortcut overrides, and PDF resolution/cache limits. These require backend/validation or performance work before exposing them as working settings; they are not currently controls.
+
+## Edit with LLM
+
+LLM editing is off by default. In **Settings → LLM Editing**, enable it and choose a provider.
+
+- **Local Ollama** connects to a separately running Ollama server, initially at `http://127.0.0.1:11434`. Install models through Ollama. Click **List installed models** and choose the exact tag in **Model name**, or type it directly. Elastic only needs the server URL and tag.
+- **OpenAI** and **Anthropic** use your model ID and API key. **OpenAI-compatible server** accepts an API base URL, a model ID and an optional key. **Save key** stores the credential in macOS Keychain for that endpoint. **Remove key** deletes it.
+
+Select a passage in the source or PDF and press **⌘K** (Ctrl+K on other keyboards), or right-click **edit with LLM**. In source, a cursor on a nonempty line targets that line. The prompt opens directly below the highlighted LaTeX. Type an instruction and press **Return**, or choose **Proofread**, **Tighten** or **Format LaTeX** to generate immediately. **Shift+Return** adds a line to the instruction.
+
+Review the diff and press **Return** to apply it as one undoable edit. Edit the instruction or choose **Try again** for another proposal. The arrows revisit earlier proposals for this passage. **Esc** stops a pending request and keeps the instruction. While reviewing or composing, **Esc** closes the prompt and returns focus to the editor.
+
+PDF selections use SyncTeX to find the source file and line. When the preview is stale or the highlighted text has no unique literal match on that line, Elastic opens the source so you can select the exact LaTeX to edit.
 
 ## Prototype limits
 
@@ -94,7 +108,7 @@ File operations save open buffers first and pause source editing while changing 
 
 The preview compares editor revisions and the selected root; external programs can still change compiler inputs without detection. The preview does not expose PDF annotations/forms. SyncTeX maps positions to source lines rather than exact characters; custom macros or figures can map to a nearby defining line. Recompile PDFs made before this feature to publish their matching SyncTeX map. Source files are limited to 16 MiB. Full logs rotate in the managed build directory (32 MiB maximum per build); the UI keeps a 64 KiB tail. Incremental caches live in the OS application-cache directory for `dev.elastic.editor`; cache-wide quota eviction remains to be implemented. The latest PDF and SyncTeX artifact pair replaces the previous pair, but orphaned artifacts after an interrupted session are not yet scavenged.
 
-Compile only trusted projects. Shell escape and automatic latexmk configuration loading are disabled, but the external TeX process is not a filesystem sandbox. Editing, compilation, and preview make no network requests; dependencies and TeX packages must already be installed for offline operation. Git remote actions and GitHub account/fork actions use networking only when requested.
+Compile only trusted projects. Shell escape and automatic latexmk configuration loading are disabled, but the external TeX process is not a filesystem sandbox. Ordinary source editing, compilation, and preview work offline; dependencies and TeX packages must already be installed for offline operation. Git remote actions, GitHub account/fork actions, model listing and LLM edits use networking when requested.
 
 ## Working with GitHub
 

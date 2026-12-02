@@ -1,0 +1,43 @@
+import { expect, it } from 'vitest';
+import { Documents } from '../editor/documents';
+import { applyReplacement, capture, matchPdfText } from './selection';
+import { llmSettings } from './preferences';
+
+function fixture() {
+  const docs = new Documents('test', {
+    readFile: async () => {
+      throw Error();
+    },
+    saveFile: async () => '2',
+  });
+  docs.holdAutosave(true);
+  const file = docs.add('main.tex', {
+    text: 'Hello Hello\r\nHello\\ref{figure}',
+    version: '1',
+    lineEnding: '\r\n',
+  });
+  return { docs, file };
+}
+
+it('requires a unique literal PDF match on the mapped line', () => {
+  const { file } = fixture();
+  expect(matchPdfText(file, 1, 'Hello')).toBeUndefined();
+  expect(matchPdfText(file, 2, 'Figure 1')).toBeUndefined();
+  expect(matchPdfText(file, 2, 'Hello')?.source).toBe('Hello');
+});
+it('preserves line endings and refuses stale or reopened documents', () => {
+  const { docs, file } = fixture();
+  const target = capture(file, 0, 5);
+  applyReplacement(docs, target, 'Hi\nthere');
+  expect(file.state.sliceDoc()).toBe('Hi\r\nthere Hello\r\nHello\\ref{figure}');
+  expect(() => applyReplacement(docs, target, 'stale')).toThrow('changed');
+  const reopened = capture(file, 0, 2);
+  docs.add(file.path, { text: 'Hi', version: '3', lineEnding: '\n' });
+  expect(() => applyReplacement(docs, reopened, 'stale')).toThrow('changed');
+});
+it('migrates missing or invalid preferences to disabled local editing', () => {
+  expect(llmSettings()).toMatchObject({ enabled: false, provider: 'ollama' });
+  expect(llmSettings({ provider: 'constructor' as never, enabled: 'true' as never })).toEqual(
+    llmSettings(),
+  );
+});

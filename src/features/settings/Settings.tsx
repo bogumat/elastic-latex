@@ -1,18 +1,21 @@
 import { useState } from 'react';
+import { ProviderSettings } from '../llm/ProviderSettings';
 import { Modal } from '../../shared/Modal';
 import { categories, settingsCatalog } from './catalog';
 import { defaultSettings, normalizeSettings, type EditorSettings } from './preferences';
 
 export default function Settings({
+  initialCategory,
   value,
   onChange,
   onClose,
 }: {
+  initialCategory: string;
   value: EditorSettings;
   onChange: (value: EditorSettings) => void;
   onClose: () => void;
 }) {
-  const [category, setCategory] = useState<string>('All'),
+  const [category, setCategory] = useState(initialCategory),
     [query, setQuery] = useState('');
   const search = query.toLowerCase().trim();
   const visible = settingsCatalog.filter(
@@ -52,43 +55,51 @@ export default function Settings({
             return !items.length ? null : (
               <fieldset key={group}>
                 <legend>{group}</legend>
-                {items.map((setting) => (
-                  <div className="settings-row" key={setting.key}>
-                    <label htmlFor={`setting-${setting.key}`}>{setting.label}</label>
-                    {setting.options ? (
-                      <select
-                        id={`setting-${setting.key}`}
-                        aria-label={setting.label}
-                        value={String(value[setting.key])}
-                        onChange={(event) => {
-                          const option = setting.options!.find(
-                            (option) => String(option.value) === event.target.value,
-                          )!;
-                          onChange(normalizeSettings({ ...value, [setting.key]: option.value }));
-                        }}
-                      >
-                        {setting.options.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id={`setting-${setting.key}`}
-                        aria-label={setting.label}
-                        type="checkbox"
-                        checked={!!value[setting.key]}
-                        onChange={(event) =>
-                          onChange(
-                            normalizeSettings({ ...value, [setting.key]: event.target.checked }),
-                          )
-                        }
-                      />
-                    )}
-                    <p>{setting.description}</p>
-                  </div>
-                ))}
+                {items.map((setting) =>
+                  setting.key === 'llm' ? (
+                    <ProviderSettings
+                      key={setting.key}
+                      value={value.llm}
+                      onChange={(llm) => onChange({ ...value, llm })}
+                    />
+                  ) : (
+                    <div className="settings-row" key={setting.key}>
+                      <label htmlFor={`setting-${setting.key}`}>{setting.label}</label>
+                      {setting.options ? (
+                        <select
+                          id={`setting-${setting.key}`}
+                          aria-label={setting.label}
+                          value={String(value[setting.key])}
+                          onChange={(event) => {
+                            const option = setting.options!.find(
+                              (option) => String(option.value) === event.target.value,
+                            )!;
+                            onChange(normalizeSettings({ ...value, [setting.key]: option.value }));
+                          }}
+                        >
+                          {setting.options.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          id={`setting-${setting.key}`}
+                          aria-label={setting.label}
+                          type="checkbox"
+                          checked={!!value[setting.key]}
+                          onChange={(event) =>
+                            onChange(
+                              normalizeSettings({ ...value, [setting.key]: event.target.checked }),
+                            )
+                          }
+                        />
+                      )}
+                      <p>{setting.description}</p>
+                    </div>
+                  ),
+                )}
               </fieldset>
             );
           })}

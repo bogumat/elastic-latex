@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './text-layer.css';
+import type { OpenEditMenu } from '../llm/SelectionMenu';
 import { PdfPage } from './PdfPage';
 import { layoutPages, pageScrollTop, visiblePages, type PageSize } from './layout';
 import { RenderQueue } from './render-queue';
@@ -20,16 +21,22 @@ export default memo(function Preview({
   artifact,
   active,
   onSource,
+  onEditMenu,
   defaultZoom = 0,
 }: {
   api: Backend;
   artifact: Artifact;
   active: boolean;
-  onSource: (path: string, line: number) => void;
+  onEditMenu?: OpenEditMenu;
+  onSource: (path: string, line: number, selected: string | undefined, page: number) => void;
   defaultZoom?: number;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const [loaded, setDocument] = useState<{ pdf: PDFDocumentProxy; sizes: PageSize[] }>();
+  const [loaded, setDocument] = useState<{
+    pdf: PDFDocumentProxy;
+    sizes: PageSize[];
+    buildId: string;
+  }>();
   const pdf = loaded?.pdf;
   const queue = useRef(new RenderQueue());
   const [range, setRange] = useState({ first: 0, last: 0 });
@@ -49,12 +56,13 @@ export default memo(function Preview({
   );
   const ready = useCallback(() => setLoading(false), []);
   const locate = useCallback(
-    async (page: number, x: number, y: number) => {
+    async (page: number, x: number, y: number, selected?: string) => {
       const sequence = ++lookupSequence.current;
       setError('');
       try {
         const location = await api.sourceLocation(artifact.projectId, artifact.buildId, page, x, y);
-        if (sequence === lookupSequence.current) onSource(location.path, location.line);
+        if (sequence === lookupSequence.current)
+          onSource(location.path, location.line, selected, page);
       } catch (reason) {
         if (sequence === lookupSequence.current) setError(String(reason));
       }
@@ -98,7 +106,7 @@ export default memo(function Preview({
           }
           if (!obsolete) {
             setPage((p) => Math.min(p, next.numPages));
-            setDocument({ pdf: next, sizes });
+            setDocument({ pdf: next, sizes, buildId: artifact.buildId });
           }
         });
       })
@@ -223,6 +231,7 @@ export default memo(function Preview({
                 onReady={ready}
                 onError={setError}
                 onLocate={locate}
+                onEditMenu={loaded?.buildId === artifact.buildId ? onEditMenu : undefined}
               />
             ))}
         </div>

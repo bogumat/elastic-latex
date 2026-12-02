@@ -63,6 +63,16 @@ mockIPC(
   async (command, args) => {
     calls.push({ command, args });
     switch (command) {
+      case 'list_ollama_models':
+        return ['test-local:latest'];
+      case 'generate_llm_edit': {
+        const first = calls.filter((call) => call.command === command).length === 1;
+        if (first && new URLSearchParams(location.search).has('slowllm'))
+          await new Promise<void>((resolve) => Object.assign(window, { finishSlowEdit: resolve }));
+        return first ? 'Edited passage' : 'Second draft';
+      }
+      case 'cancel_llm_edit':
+        return;
       case 'recent_projects':
         return recent;
       case 'toolchain_status':
@@ -225,7 +235,12 @@ mockIPC(
       case 'source_location':
         if (new URLSearchParams(location.search).has('nosynctex'))
           throw new Error('This build has no SyncTeX data.');
-        extraFiles.set('chapters/mapped.tex', 'First line\nSecond line\nMapped source line');
+        extraFiles.set(
+          'chapters/mapped.tex',
+          new URLSearchParams(location.search).has('llmpdf')
+            ? 'First line\nSecond line\nElastic PDF test'
+            : 'First line\nSecond line\nMapped source line',
+        );
         return { path: 'chapters/mapped.tex', line: 3 };
       case 'read_artifact':
         return fixturePdf();
