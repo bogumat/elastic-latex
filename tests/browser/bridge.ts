@@ -32,7 +32,8 @@ const calls: { command: string; args: unknown }[] = [];
 Object.assign(globalThis, { elasticTest: { calls } });
 
 function fixturePdf() {
-  const count = new URLSearchParams(location.search).has('multipage') ? 40 : 1;
+  const pages = new URLSearchParams(location.search).get('multipage');
+  const count = pages === '300' ? 300 : pages ? 40 : 1;
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${4 + i * 2} 0 R`).join(' ')}] /Count ${count} >>`,
@@ -234,6 +235,11 @@ mockIPC(
           log: failed ? 'Test error' : 'Test build complete',
           elapsedMs: 200,
         };
+      }
+      case 'pdf_location': {
+        const { path, line } = args as { path: string; line: number };
+        if (path !== mainPath || line !== 3) throw new Error('No matching PDF position.');
+        return { page: 35, x: 160, y: 250 };
       }
       case 'source_location':
         if (new URLSearchParams(location.search).has('nosynctex'))

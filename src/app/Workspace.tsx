@@ -21,6 +21,7 @@ import { darkTheme, type EditorSettings } from '../features/settings/preferences
 import { ProjectOperations } from './project-operations';
 import { useProjectActions } from './useProjectActions';
 import { useBuild } from './useBuild';
+import type { PdfDestination } from '../features/preview/usePdfDestination';
 import { BuildPanel } from '../features/build/BuildPanel';
 import { SaveIndicator } from '../features/editor/SaveIndicator';
 import { Divider } from '../shared/Divider';
@@ -87,7 +88,7 @@ export default function Workspace({
   const [gitOpen, setGitOpen] = useState(false);
   const [treeVersion, setTreeVersion] = useState(0);
   const [editMenu, setEditMenu] = useState<EditMenu>();
-  const previewPane = useRef<HTMLDivElement>(null);
+  const [pdfDestination, setPdfDestination] = useState<PdfDestination>();
   const [editTarget, setEditTarget] = useState<
     EditTarget & { id: number; returnToPage?: number }
   >();
@@ -224,6 +225,7 @@ export default function Workspace({
   }, [compile]);
   const openSource = useCallback(
     async (path: string, targetLine: number, selected: string | undefined, page: number) => {
+      setPdfDestination(undefined);
       setMode((previous) => (previous === 'pdf' ? 'split' : previous));
       const opened = await openFile(path, targetLine);
       if (!opened) return;
@@ -240,11 +242,12 @@ export default function Workspace({
     },
     [builtRevision, root, documents, onError, openFile, openEdit, mode],
   );
+  const currentPdf = !!artifact && builtRevision === `${root}:${documents.revisions()}`;
   const freshness = !artifact
     ? 'No preview yet'
     : result?.status !== 'succeeded'
       ? 'Earlier successful build'
-      : builtRevision !== `${root}:${documents.revisions()}`
+      : !currentPdf
         ? 'PDF out of date'
         : 'Last build succeeded';
   async function exportPdf() {
@@ -412,9 +415,33 @@ export default function Workspace({
             <button onClick={() => setQuickOpen(true)} title="Quick Open (⌘P)">
               Quick Open
             </button>
+            {mode !== 'pdf' && artifact && file?.path.endsWith('.tex') && (
+              <button
+                disabled={!currentPdf || !!operation || reloadFailed}
+                title={
+                  currentPdf
+                    ? 'Locate the current source line in the PDF'
+                    : 'Compile the current source to locate this line'
+                }
+                onClick={() => {
+                  const line = file.state.doc.lineAt(file.state.selection.main.head).number;
+                  setPdfDestination({ buildId: artifact.buildId, path: file.path, line });
+                  if (mode === 'source') setMode('split');
+                }}
+              >
+                Show in PDF
+              </button>
+            )}
             <div className="view-switch" aria-label="Workspace view">
               {(['source', 'split', 'pdf'] as const).map((view) => (
-                <button key={view} aria-pressed={mode === view} onClick={() => setMode(view)}>
+                <button
+                  key={view}
+                  aria-pressed={mode === view}
+                  onClick={() => {
+                    setPdfDestination(undefined);
+                    setMode(view);
+                  }}
+                >
                   {view === 'pdf' ? 'PDF' : view[0].toUpperCase() + view.slice(1)}
                 </button>
               ))}
@@ -454,13 +481,20 @@ export default function Workspace({
               )}
             </section>
             <Divider />
-            <div className="preview-pane" ref={previewPane}>
+            <div className="preview-pane">
               {artifact ? (
                 <Suspense fallback={<div className="empty-state">Loading PDF tools…</div>}>
                   <Preview
                     api={api}
                     artifact={artifact}
                     active={mode !== 'source'}
+                    destination={
+                      pdfDestination &&
+                      ('page' in pdfDestination ||
+                        (currentPdf && pdfDestination.path === file?.path))
+                        ? pdfDestination
+                        : undefined
+                    }
                     defaultZoom={settings.pdfZoom}
                     onEditMenu={canRequestEdit ? setEditMenu : undefined}
                     onSource={openSource}
@@ -517,13 +551,9 @@ export default function Workspace({
               settings={settings.llm}
               onClose={() => {
                 setEditTarget(undefined);
-                if (editTarget.returnToPage && mode === 'split') {
+                if (editTarget.returnToPage && artifact && mode === 'split') {
+                  setPdfDestination({ buildId: artifact.buildId, page: editTarget.returnToPage });
                   setMode('pdf');
-                  requestAnimationFrame(() =>
-                    previewPane.current
-                      ?.querySelector<HTMLElement>(`[data-page="${editTarget.returnToPage}"]`)
-                      ?.focus({ preventScroll: true }),
-                  );
                   return;
                 }
                 setLine(undefined);

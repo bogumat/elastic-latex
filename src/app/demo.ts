@@ -94,6 +94,9 @@ export const demo: Backend = {
   sourceLocation: async () => {
     throw new Error('PDF-to-source navigation requires a local build.');
   },
+  pdfLocation: async () => {
+    throw new Error('Source-to-PDF navigation requires a local build.');
+  },
   exportPdf: async () => {},
   reloadFiles: async () =>
     Object.fromEntries(

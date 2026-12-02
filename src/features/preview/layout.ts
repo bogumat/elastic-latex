@@ -8,7 +8,7 @@ export interface PageLayout extends PageSize {
   top: number;
 }
 
-// Keep these in sync with .pdf-pages padding and the inter-page margin.
+// The scroll surface and its pages share this gutter in both zoom modes.
 const PAGE_GAP = 24;
 const MIN_SCALE = 0.2;
 
@@ -24,6 +24,14 @@ export function layoutPages(sizes: readonly PageSize[], width: number, zoom: num
 
 export function pageScrollTop(layouts: readonly PageLayout[], page: number) {
   return Math.max(0, (layouts[page - 1]?.top ?? PAGE_GAP) - PAGE_GAP);
+}
+
+export function surfaceBounds(layouts: readonly PageLayout[]) {
+  const last = layouts.at(-1);
+  return {
+    height: last ? last.top + last.height + PAGE_GAP : 0,
+    minWidth: layouts.reduce((width, page) => Math.max(width, page.width + PAGE_GAP * 2), 0),
+  };
 }
 
 export function visiblePages(layouts: readonly PageLayout[], top: number, height: number) {

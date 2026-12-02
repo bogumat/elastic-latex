@@ -15,21 +15,27 @@ test('scrolls through a long PDF, updates page controls and bounds canvas memory
 }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto('/?multipage=1');
+  await page.goto('/?multipage=300');
   await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
   await page.getByRole('button', { name: '▷ Compile' }).click();
   await expect(page.locator('[data-page="1"] .textLayer')).toContainText('page 1');
-  await expect(page.locator('.pdf-page')).toHaveCount(40);
+  expect(await page.locator('.pdf-page').count()).toBeLessThanOrEqual(4);
   await page.locator('.pdf-viewport').hover();
   await page.mouse.wheel(0, 850);
   await expect(page.locator('[data-page="2"] .textLayer')).toContainText('page 2');
   await expect
     .poll(() => page.locator('.pdf-viewport').evaluate((element) => element.scrollTop))
     .toBeGreaterThan(400);
-  await page.locator('[data-page="40"]').scrollIntoViewIfNeeded();
-  await expect(page.locator('[data-page="40"] .textLayer')).toContainText('page 40');
+  const pageNumber = page.getByRole('textbox', { name: 'PDF page number' });
+  await pageNumber.fill('301');
+  await pageNumber.press('Enter');
+  await expect(pageNumber).not.toHaveValue('301');
+  await pageNumber.fill('300');
+  await pageNumber.press('Enter');
+  await expect(page.locator('[data-page="300"] .textLayer')).toContainText('page 300');
   await expect(page.getByRole('button', { name: 'Next page' })).toBeDisabled();
-  await expect(page.locator('[data-page="1"] canvas')).toHaveCount(0);
+  await expect(page.locator('[data-page="1"]')).toHaveCount(0);
+  expect(await page.locator('.pdf-page').count()).toBeLessThanOrEqual(4);
   expect(await page.locator('.pdf-page canvas').count()).toBeLessThanOrEqual(4);
   expect(
     await page
@@ -43,10 +49,10 @@ test('scrolls through a long PDF, updates page controls and bounds canvas memory
       ),
   ).toBeLessThanOrEqual(64 * 1024 * 1024);
   await page.getByRole('button', { name: 'Previous page' }).click();
-  await expect(page.locator('[data-page="39"] .textLayer')).toContainText('page 39');
+  await expect(page.locator('[data-page="299"] .textLayer')).toContainText('page 299');
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect(page.getByRole('button', { name: '125%', exact: true })).toBeVisible();
-  await expect(page.locator('[data-page="39"] canvas')).toBeVisible();
+  await expect(page.locator('[data-page="299"] canvas')).toBeVisible();
   await page.getByRole('button', { name: 'Source', exact: true }).click();
   await expect(page.locator('.pdf-page canvas')).toHaveCount(0);
   await page.getByRole('button', { name: 'Split', exact: true }).click();
@@ -103,7 +109,9 @@ test('editing source reuses PDF geometry and leaves page canvases and scroll int
   await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
   await page.getByRole('button', { name: '▷ Compile' }).click();
   await expect(page.locator('[data-page="1"] .textLayer')).toContainText('page 1');
-  await page.locator('[data-page="20"]').scrollIntoViewIfNeeded();
+  const number = page.getByRole('textbox', { name: 'PDF page number' });
+  await number.fill('20');
+  await number.press('Enter');
   await expect(page.locator('[data-page="20"] .textLayer')).toContainText('page 20');
   await expect(page.getByText('Updating PDF…', { exact: true })).not.toBeVisible();
   await page.waitForTimeout(300); // Finish neighbouring page renders before measuring reuse.
@@ -121,4 +129,28 @@ test('editing source reuses PDF geometry and leaves page canvases and scroll int
   await expect(page.getByText('PDF out of date', { exact: true })).toBeVisible();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   expect(await snapshot()).toEqual(before);
+});
+
+test('locates a source line on an offscreen page and disables lookup after an edit', async ({
+  page,
+}) => {
+  await page.goto('/?multipage=1');
+  await page.getByRole('button', { name: 'Open Folder…', exact: true }).click();
+  await page.getByRole('button', { name: '▷ Compile' }).click();
+  await expect(page.locator('[data-page="1"] .textLayer')).toBeVisible();
+  await page.getByRole('button', { name: 'Source', exact: true }).click();
+  await page.locator('.cm-line').filter({ hasText: 'Hello Elastic' }).click();
+  await page.getByRole('button', { name: 'Show in PDF' }).click();
+  await expect(page.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('[data-page="35"] .textLayer')).toContainText('page 35');
+  await expect(
+    page.locator('[data-page="35"]').getByRole('img', { name: 'Source position' }),
+  ).toBeInViewport();
+  await page.locator('.cm-content').click();
+  await page.keyboard.insertText('New text');
+  await expect(page.getByRole('button', { name: 'Show in PDF' })).toBeDisabled();
+  await expect(page.getByRole('img', { name: 'Source position' })).toHaveCount(0);
 });

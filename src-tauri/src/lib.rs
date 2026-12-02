@@ -45,6 +45,7 @@ pub fn run() {
             commands::builds::cancel_build,
             commands::preview::read_artifact,
             commands::preview::source_location,
+            commands::preview::pdf_location,
             commands::preview::export_pdf,
             commands::projects::recent_projects,
             commands::files::reload_files,

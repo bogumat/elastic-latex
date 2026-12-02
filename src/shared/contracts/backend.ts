@@ -25,6 +25,11 @@ export interface Diagnostic {
   line: number;
   message: string;
 }
+export interface PdfLocation {
+  page: number;
+  x: number;
+  y: number;
+}
 export interface BuildResult {
   projectId: string;
   buildId: string;
@@ -57,6 +62,7 @@ export interface Backend {
   compile(projectId: string, root: string, onLog: (text: string) => void): Promise<BuildResult>;
   cancel(): Promise<void>;
   readArtifact(projectId: string, buildId: string): Promise<ArrayBuffer>;
+  pdfLocation(projectId: string, buildId: string, path: string, line: number): Promise<PdfLocation>;
   sourceLocation(
     projectId: string,
     buildId: string,
@@ -106,6 +112,8 @@ export const backend: Backend = {
   },
   cancel: () => invoke('cancel_build'),
   readArtifact: (projectId, buildId) => invoke('read_artifact', { projectId, buildId }),
+  pdfLocation: (projectId, buildId, path, line) =>
+    invoke('pdf_location', { projectId, buildId, path, line }),
   sourceLocation: (projectId, buildId, page, x, y) =>
     invoke('source_location', { projectId, buildId, page, x, y }),
   exportPdf: (projectId, buildId, destination) =>

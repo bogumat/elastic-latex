@@ -17,7 +17,7 @@ export const PdfPage = memo(function PdfPage({
   pdf,
   page,
   layout,
-  enabled,
+  marker,
   pixelBudget,
   queue,
   onReady,
@@ -28,7 +28,7 @@ export const PdfPage = memo(function PdfPage({
   pdf: PDFDocumentProxy;
   page: number;
   layout: PageLayout;
-  enabled: boolean;
+  marker?: { x: number; y: number };
   pixelBudget: number;
   queue: RenderQueue;
   onReady: () => void;
@@ -37,15 +37,12 @@ export const PdfPage = memo(function PdfPage({
   onLocate: (page: number, x: number, y: number, selected?: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const layerHost = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ onReady, onError });
   callbacks.current = { onReady, onError };
   const { width, height, scale } = layout;
   useEffect(() => {
-    const element = host.current!;
-    if (!enabled) {
-      release(element);
-      return;
-    }
+    const element = layerHost.current!;
     let obsolete = false;
     let render: ReturnType<Awaited<ReturnType<PDFDocumentProxy['getPage']>>['render']> | undefined;
     let text: TextLayer | undefined;
@@ -101,9 +98,9 @@ export const PdfPage = memo(function PdfPage({
       render?.cancel();
       text?.cancel();
     };
-  }, [pdf, page, scale, width, height, enabled, pixelBudget, queue]);
+  }, [pdf, page, scale, width, height, pixelBudget, queue]);
   useEffect(() => {
-    const element = host.current!;
+    const element = layerHost.current!;
     return () => release(element);
   }, []);
   function locate(x: number, y: number, selected?: string) {
@@ -133,7 +130,7 @@ export const PdfPage = memo(function PdfPage({
         const bounds = event.currentTarget.getBoundingClientRect();
         locate((event.clientX - bounds.left) / scale, (event.clientY - bounds.top) / scale);
       }}
-      tabIndex={onEditMenu && enabled ? 0 : undefined}
+      tabIndex={onEditMenu ? 0 : -1}
       onKeyDown={(event) => {
         if (!onEditMenu || !isEditShortcut(event)) return;
         const selection = window.getSelection();
@@ -183,8 +180,18 @@ export const PdfPage = memo(function PdfPage({
           edit: () => locate(x, y, selected),
         });
       }}
-      style={{ width, height }}
+      style={{ width, height, top: layout.top }}
       ref={host}
-    />
+    >
+      <div ref={layerHost} />
+      {marker && (
+        <span
+          className="pdf-source-marker"
+          aria-label="Source position"
+          role="img"
+          style={{ left: marker.x * width, top: marker.y * height }}
+        />
+      )}
+    </div>
   );
 });
